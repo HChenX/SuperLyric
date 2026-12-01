@@ -19,6 +19,7 @@
 package com.hchen.superlyric.provider.netease
 
 import android.content.Context
+import com.hchen.hooktool.ModuleData
 import com.hchen.hooktool.log.XposedLog
 import com.hchen.superlyric.kernel.catalog.CatalogIds
 import com.hchen.superlyric.kernel.catalog.LyricCatalog
@@ -93,13 +94,16 @@ class NeteaseHookSource : InstallableLyricSource {
     }
 
     override fun install() {
-        // 网易云带壳（com.netease.nis.wrapper）：真实业务类由壳在运行时用独立
-        // ClassLoader 加载，基础类加载器里能找到同名类但不是执行副本——Hook 挂上后
-        // 永远不会命中（实测 9.5.70：v0/S 与 140 个诊断钩子零命中，而系统框架类
-        // 钩子正常）。真实类加载器必须取自绕壳后的 Application 实例
-        // （NeteaseAnchors 已把 wrapper 换成真实 CloudMusicApplication），
-        // 因此此处不安装，等 onApplicationCreated 提供真实 loader。
-        XposedLog.logD(sourceName, "Deferring anchor install until application created (real classloader)")
+        // Tinker 陷阱必须最早同步安装：网易云全量执行副本在 DelegateLastClassLoader 里，
+        // 其创建发生在 Application attachBaseContext 阶段，onApplicationCreated 时已错过。
+        // 框架类钩子在 onPackageReady（最早注入点）挂上即可捕获创建瞬间
+        NeteaseLyricAnchors.installTinkerLoaderTrap()
+        // impl 位于基础 APK（未被 Tinker 覆盖），ctor 捕获必须赶在宿主 DI 创建单例之前：
+        // onPackageReady 是进程内最早的注入点，用基础类加载器立即安装 invoker 钩子
+        executor.execute {
+            NeteaseLyricAnchors.installApiInvokerEarly(ModuleData.getClassLoader())
+        }
+        // 真实业务类（歌词漏斗）由壳/Tinker 的独立 ClassLoader 加载，等 Application
     }
 
     override fun onApplicationCreated(context: Context) {

@@ -32,6 +32,7 @@ import com.hchen.superlyric.kernel.pipeline.LyricRequest
 import com.hchen.superlyric.network.HttpClients
 import com.hchen.superlyric.network.readTextBounded
 import com.hchen.superlyric.provider.base.FetchSlot
+import com.hchen.superlyric.provider.base.HostCloudLyricBridge
 import com.hchen.superlyric.publisher.AbsPublisher
 import com.hchen.superlyric.utils.LyricCacheStore
 import com.hchen.superlyric.utils.LyricDiag
@@ -53,7 +54,10 @@ import java.util.concurrent.TimeUnit
  * - `ytlrc` / `tlyric`：译文
  * - `yromalrc` / `romalrc`：罗马音
  */
-class NeteaseApiSource : LyricSource {
+class NeteaseApiSource @JvmOverloads constructor(
+    /** 宿主云盘歌词桥：song/lyric/v1 返回云盘占位时，经宿主 cloud/lyric/get 取嵌入歌词 */
+    private val cloudBridge: HostCloudLyricBridge? = null,
+) : LyricSource {
 
     override val sourceName: String = "NeteaseApi"
 
@@ -90,6 +94,22 @@ class NeteaseApiSource : LyricSource {
         // `ifBlank` 而不是 `ifEmpty`：接口在无逐字歌词时会返回空白的 yrc，
         // `ifEmpty` 只认空串，"yrc 空白 + lrc 有效"的组合会丢掉有效的 lrc 并误判无歌词
         val main = lyricText(payload, "yrc").ifBlank { lyricText(payload, "lrc") }
+
+        if (main.isBlank() || isCloudPlaceholder(payload, main)) {
+            // 云盘未匹配曲：v1 端点只回 {uncollected:true, lrc:"[00:00.00]暂无歌词"} 占位，
+            // 有效歌词在私有云盘接口 cloud/lyric/get（服务端提取的上传文件嵌入歌词），
+            // 经宿主 API 实现主动补一跳。宿主不可用（未捕获实例/userId）时维持原语义
+            val cloud = runCatching { cloudBridge?.fetchCloudLyric(songId) }.getOrNull()
+            val cloudMain = cloud?.lrc?.takeIf { it.isNotBlank() }
+                ?: cloud?.karaokeLyric?.takeIf { it.isNotBlank() }
+            if (!cloudMain.isNullOrBlank()) {
+                XposedLog.logI(sourceName, "Cloud-disk lyric via host cloud/lyric/get for id=$songId")
+                // 占位响应不配进缓存：删掉让后续装载重新走网络
+                LyricCacheStore.delete(null, LyricCacheStore.PROVIDER_NETEASE, songId.toString())
+                return finishWithDoc(songId, identity, cloudMain, null, null)
+            }
+        }
+
         if (main.isBlank()) {
             // 不构成确定结论。平台对确实没有歌词的曲目会带 `nolyric` 标记，该情形已在上方返回；
             // 走到这里只说明两个端点的歌词通道都空，可能是空壳响应（参数、区域或鉴权导致
@@ -101,14 +121,27 @@ class NeteaseApiSource : LyricSource {
 
         val translation = lyricText(payload, "ytlrc").ifBlank { lyricText(payload, "tlyric") }
         val phonetic = lyricText(payload, "yromalrc").ifBlank { lyricText(payload, "romalrc") }
+        return finishWithDoc(songId, identity, main, translation, phonetic)
+    }
 
+    /** 云盘未匹配曲占位判定：uncollected 标记或整段只有「暂无歌词」占位文本 */
+    private fun isCloudPlaceholder(payload: JSONObject, main: String): Boolean =
+        payload.optBoolean("uncollected", false) || main.contains("暂无歌词")
+
+    private fun finishWithDoc(
+        songId: Long,
+        identity: TrackIdentity,
+        main: String,
+        translation: String?,
+        phonetic: String?,
+    ): LyricOutcome {
         val doc = LyricDiag.parse(
             sourceName,
             LyricRequest(
                 format = LyricFormat.GENERAL,
                 text = main,
-                translationText = translation.ifEmpty { null },
-                phoneticText = phonetic.ifEmpty { null },
+                translationText = translation?.ifEmpty { null },
+                phoneticText = phonetic?.ifEmpty { null },
                 title = identity.title,
                 artist = identity.artist,
                 durationMs = identity.durationMs,

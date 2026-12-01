@@ -51,7 +51,7 @@ android {
         minSdk 30
         targetSdk 37
         // noinspection HighAppVersionCode
-        versionCode 2026111402
+        versionCode 2026111403
         versionName "4.2"
 
         ndk {

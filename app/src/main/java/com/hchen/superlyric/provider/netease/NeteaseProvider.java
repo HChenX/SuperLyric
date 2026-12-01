@@ -64,7 +64,7 @@ public class NeteaseProvider extends MusicProvider {
     @NonNull
     @Override
     protected LyricPlan createLyricPlan() {
-        return new LyricPlan(new NeteaseHookSource(), new NeteaseApiSource());
+        return new LyricPlan(new NeteaseHookSource(), new NeteaseApiSource(new NeteaseCloudLyricBridge()));
     }
 
     @NonNull
