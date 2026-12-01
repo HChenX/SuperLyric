@@ -435,8 +435,13 @@ public final class NeteaseLyricAnchors {
             boolean f0Hooked = false;
             for (Method method : impl.getDeclaredMethods()) {
                 Class<?>[] params = method.getParameterTypes();
-                if ("F0".equals(method.getName()) && params.length == 2
-                        && LYRIC_DATA.equals(params[0].getName()) && params[1] == long.class) {
+                // 云盘歌词请求方法按签名定位（9.5.70=F0，9.6.35=I0，混淆名随版本变，
+                // 签名 (LyricData, long)→LyricData 的实例方法实测唯一；URL 模板
+                // cloud/lyric/get?songId=%d&userId=%d&kv=0&lv=0 为协议字符串不混淆）
+                if (params.length == 2 && LYRIC_DATA.equals(params[0].getName())
+                        && params[1] == long.class
+                        && LYRIC_DATA.equals(method.getReturnType().getName())
+                        && !Modifier.isStatic(method.getModifiers())) {
                     method.setAccessible(true);
                     CoreTool.hookAll(new Method[]{method}, new AbsHook() {
                         @Override
@@ -449,6 +454,7 @@ public final class NeteaseLyricAnchors {
                         }
                     });
                     f0Hooked = true;
+                    XposedLog.logI(TAG, "Cloud fetch method hooked by signature: " + method.getName());
                     break;
                 }
             }
@@ -525,9 +531,25 @@ public final class NeteaseLyricAnchors {
             setMusicId.setAccessible(true);
             setMusicId.invoke(request, songId);
 
-            Method f0 = api.getClass().getDeclaredMethod("F0", lyricDataClass, long.class);
-            f0.setAccessible(true);
-            Object result = f0.invoke(api, request, userId);
+            // 云盘歌词请求方法按签名定位（见 installApiInvoker 同款筛选）；
+            // 9.5.70=F0，9.6.35=I0，混淆名随版本变
+            Method cloudFetch = null;
+            for (Method method : api.getClass().getDeclaredMethods()) {
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length == 2 && LYRIC_DATA.equals(params[0].getName())
+                        && params[1] == long.class
+                        && LYRIC_DATA.equals(method.getReturnType().getName())
+                        && !Modifier.isStatic(method.getModifiers())) {
+                    method.setAccessible(true);
+                    cloudFetch = method;
+                    break;
+                }
+            }
+            if (cloudFetch == null) {
+                XposedLog.logW(TAG, "Cloud fetch method not found by signature for id=" + songId);
+                return null;
+            }
+            Object result = cloudFetch.invoke(api, request, userId);
             if (result == null) return null;
 
             LyricCapture capture = new LyricCapture(
