@@ -21,7 +21,6 @@ package com.hchen.superlyric.provider.netease;
 import androidx.annotation.NonNull;
 
 import com.hchen.processor.HookThis;
-import com.hchen.superlyric.kernel.orchestrate.LyricOrchestrator;
 import com.hchen.superlyric.provider.base.LyricPlan;
 import com.hchen.superlyric.provider.base.MusicProvider;
 import com.hchen.superlyric.shared.HostIdentitySource;
@@ -29,23 +28,13 @@ import com.hchen.superlyric.shared.HostIdentitySource;
 /**
  * 网易云音乐歌词提供者
  *
- * <p>Hook 与官方接口双路径。Hook 锚点位于宿主 LrcLoaderManager 的歌词装载漏斗，
- * 捕获宿主已解析的歌词模型：云盘未匹配曲目（{@code isPrivateCloudNotMatchMusic}）
- * 只有私有云盘接口 {@code cloud/lyric/get} 的歌词，{@code song/lyric/v1} 对这类曲
- * 只回「暂无歌词」占位，因此云盘曲坚持等 Hook 捕获；在线曲由装载分派信号提前放行，
- * 走 {@code NeteaseApiSource} 的官方接口（YRC/LRC 与翻译），其后到达的 Hook 捕获
- * 若内容等价仍可按迟到成功抢占。
+ * <p>只走官方接口：在线曲使用 {@code song/lyric/v1} 的 YRC/LRC 与翻译；云盘未匹配曲
+ * （{@code isPrivateCloudNotMatchMusic}）由 {@code NeteaseApiSource} 直接请求
+ * {@code api/cloud/lyric/get} 取上传文件嵌入的歌词，取不到时按占位文本处理。
  */
 @HookThis(targetPackage = "com.netease.cloudmusic")
 public class NeteaseProvider extends MusicProvider {
     private static final String TAG = "NeteaseProvider";
-
-    /**
-     * Hook 等待窗口：云盘曲的私有云歌词往返实测约 300~600ms，默认 800ms 偏紧；
-     * 放宽到 1200ms 只影响已知云盘曲的等待。在线曲与未知曲由 Hook 来源自行提前
-     * 放行（装载分派信号 / 300ms 未知宽限），不受此窗口拖累。
-     */
-    private static final long HOOK_TIMEOUT_MS = 1_200L;
 
     private final NeteaseIdentitySource neteaseIdentity = new NeteaseIdentitySource(TAG);
 
@@ -64,13 +53,6 @@ public class NeteaseProvider extends MusicProvider {
     @NonNull
     @Override
     protected LyricPlan createLyricPlan() {
-        return new LyricPlan(new NeteaseHookSource(), new NeteaseApiSource(new NeteaseCloudLyricBridge()));
-    }
-
-    @NonNull
-    @Override
-    protected LyricOrchestrator.Config orchestratorConfig() {
-        // @JvmOverloads 生成的单参重载；其余参数取类内默认值
-        return new LyricOrchestrator.Config(HOOK_TIMEOUT_MS);
+        return new LyricPlan(null, new NeteaseApiSource(new NeteaseUserIdBridge()));
     }
 }

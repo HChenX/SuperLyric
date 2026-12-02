@@ -32,7 +32,7 @@ import com.hchen.superlyric.kernel.pipeline.LyricRequest
 import com.hchen.superlyric.network.HttpClients
 import com.hchen.superlyric.network.readTextBounded
 import com.hchen.superlyric.provider.base.FetchSlot
-import com.hchen.superlyric.provider.base.HostCloudLyricBridge
+import com.hchen.superlyric.provider.base.HostUserIdSource
 import com.hchen.superlyric.publisher.AbsPublisher
 import com.hchen.superlyric.utils.LyricCacheStore
 import com.hchen.superlyric.utils.LyricDiag
@@ -55,8 +55,8 @@ import java.util.concurrent.TimeUnit
  * - `yromalrc` / `romalrc`：罗马音
  */
 class NeteaseApiSource @JvmOverloads constructor(
-    /** 宿主云盘歌词桥：song/lyric/v1 返回云盘占位时，经宿主 cloud/lyric/get 取嵌入歌词 */
-    private val cloudBridge: HostCloudLyricBridge? = null,
+    /** 宿主登录用户 ID 来源，供纯网络云盘接口使用 */
+    private val userIdSource: HostUserIdSource? = null,
 ) : LyricSource {
 
     override val sourceName: String = "NeteaseApi"
@@ -96,16 +96,21 @@ class NeteaseApiSource @JvmOverloads constructor(
         val main = lyricText(payload, "yrc").ifBlank { lyricText(payload, "lrc") }
 
         if (main.isBlank() || isCloudPlaceholder(payload, main)) {
-            // 云盘未匹配曲：v1 端点只回 {uncollected:true, lrc:"[00:00.00]暂无歌词"} 占位，
-            // 有效歌词在私有云盘接口 cloud/lyric/get（服务端提取的上传文件嵌入歌词），
-            // 经宿主 API 实现主动补一跳。宿主不可用（未捕获实例/userId）时维持原语义
-            val cloud = runCatching { cloudBridge?.fetchCloudLyric(songId) }.getOrNull()
+            // 云盘未匹配曲：先走纯网络 /api/cloud/lyric/get，失败再回退宿主取词。
+            // 取不到时不在此处下结论，交由下方按占位文本（暂无歌词）处理。
+            val cloud = fetchCloudNetwork(songId)
             val cloudMain = cloud?.lrc?.takeIf { it.isNotBlank() }
-                ?: cloud?.karaokeLyric?.takeIf { it.isNotBlank() }
+                ?: cloud?.karaoke?.takeIf { it.isNotBlank() }
             if (!cloudMain.isNullOrBlank()) {
-                XposedLog.logI(sourceName, "Cloud-disk lyric via host cloud/lyric/get for id=$songId")
-                // 占位响应不配进缓存：删掉让后续装载重新走网络
-                LyricCacheStore.delete(null, LyricCacheStore.PROVIDER_NETEASE, songId.toString())
+                XposedLog.logI(sourceName, "Cloud-disk lyric via network for id=$songId")
+                // 云盘歌词落缓存：合成 v1 结构写入，后续播放/重启命中缓存直接出词
+                val cached = JSONObject().apply {
+                    put("code", 200)
+                    put("lrc", JSONObject().put("lyric", cloudMain))
+                    cloud?.karaoke?.takeIf { it.isNotBlank() }
+                        ?.let { put("krc", JSONObject().put("lyric", it)) }
+                }
+                cache(songId, cached)
                 return finishWithDoc(songId, identity, cloudMain, null, null)
             }
         }
@@ -367,9 +372,46 @@ class NeteaseApiSource @JvmOverloads constructor(
         return value
     }
 
+    /** 纯网络云盘取词：GET /api/cloud/lyric/get，依赖宿主 Cookie 与 userId。 */
+    private fun fetchCloudNetwork(songId: Long): CloudText? {
+        val userId = userIdSource?.userId() ?: 0L
+        if (userId <= 0L) {
+            cloudDiag("netapi skip id=$songId userId=0")
+            return null
+        }
+        val payload = get("$URL_CLOUD?songId=$songId&userId=$userId&kv=0&lv=0")
+        if (payload == null) {
+            cloudDiag("netapi error id=$songId request failed")
+            return null
+        }
+        val code = payload.optInt("code", 0)
+        val lrc = payload.optString("lrc", "")
+        val krc = payload.optString("krc", "")
+        val hasLrc = lrc.isNotBlank()
+        val hasKrc = krc.isNotBlank()
+        cloudDiag("netapi id=$songId code=$code userId=$userId hasLrc=$hasLrc hasKrc=$hasKrc")
+        if (code != 200 || (!hasLrc && !hasKrc)) return null
+        return CloudText(lrc.ifBlank { null }, krc.ifBlank { null })
+    }
+
+    private fun cloudDiag(message: String) {
+        try {
+            val context = AbsPublisher.getAppContext() ?: return
+            val dir = java.io.File(context.cacheDir, "superlyric/diag")
+            if (!dir.isDirectory && !dir.mkdirs()) return
+            java.io.File(dir, "netease_cloud.log")
+                .appendText(System.currentTimeMillis().toString() + " " + message + "\n")
+        } catch (_: Throwable) {
+            // 诊断不影响主流程
+        }
+    }
+
+    private data class CloudText(val lrc: String?, val karaoke: String?)
+
     private companion object {
         const val URL_V1 = "https://interface3.music.163.com/api/song/lyric/v1"
         const val URL_LEGACY = "https://music.163.com/api/song/lyric"
+        const val URL_CLOUD = "https://music.163.com/api/cloud/lyric/get"
         const val URL_SEARCH = "https://music.163.com/api/search/get"
 
         const val USER_AGENT =
