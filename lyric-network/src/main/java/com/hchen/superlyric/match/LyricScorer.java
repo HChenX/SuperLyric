@@ -231,7 +231,7 @@ public final class LyricScorer {
     /**
      * 采纳线：得分必须严格大于本值。
      * <p>
-     * 实测最低可采纳档为 80，最高应拒绝档为 70，采纳线取 75。改动权重或时长分档须重跑
+     * 最低可采纳档为 80，最高应拒绝档为 70，采纳线取 75。改动权重或时长分档须重跑
      * 对应单测；同分时按检索顺序决定。
      */
     public static final double MIN_ACCEPT_SCORE = 75.0;

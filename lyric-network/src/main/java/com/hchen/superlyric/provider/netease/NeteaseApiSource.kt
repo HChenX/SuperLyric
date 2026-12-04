@@ -32,6 +32,7 @@ import com.hchen.superlyric.kernel.pipeline.LyricRequest
 import com.hchen.superlyric.network.HttpClients
 import com.hchen.superlyric.network.readTextBounded
 import com.hchen.superlyric.provider.base.FetchSlot
+import com.hchen.superlyric.provider.base.HostUserIdSource
 import com.hchen.superlyric.publisher.AbsPublisher
 import com.hchen.superlyric.utils.LyricCacheStore
 import com.hchen.superlyric.utils.LyricDiag
@@ -53,7 +54,10 @@ import java.util.concurrent.TimeUnit
  * - `ytlrc` / `tlyric`：译文
  * - `yromalrc` / `romalrc`：罗马音
  */
-class NeteaseApiSource : LyricSource {
+class NeteaseApiSource @JvmOverloads constructor(
+    /** 宿主登录用户 ID 来源，供纯网络云盘接口使用 */
+    private val userIdSource: HostUserIdSource? = null,
+) : LyricSource {
 
     override val sourceName: String = "NeteaseApi"
 
@@ -90,6 +94,30 @@ class NeteaseApiSource : LyricSource {
         // `ifBlank` 而不是 `ifEmpty`：接口在无逐字歌词时会返回空白的 yrc，
         // `ifEmpty` 只认空串，"yrc 空白 + lrc 有效"的组合会丢掉有效的 lrc 并误判无歌词
         val main = lyricText(payload, "yrc").ifBlank { lyricText(payload, "lrc") }
+
+        // 仅云盘未匹配占位曲补词：主通道为空的普通曲目不在云盘范围，交下方 TransientFailure。
+        // 不再对每首空主歌词曲多发一次云盘请求（云盘未匹配曲在 v1 必带 uncollected 标记）。
+        if (isCloudPlaceholder(payload, main)) {
+            // 云盘未匹配曲：走纯网络 /api/cloud/lyric/get，取到后做双语预拆
+            // （非中文=主、中文=翻译），再合成带 tlyric 的缓存复用翻译通道。
+            val rawCloud = fetchCloudNetwork(songId)?.takeIf { it.isNotBlank() }
+            if (!rawCloud.isNullOrBlank()) {
+                val split = splitCloudBilingual(rawCloud)
+                XposedLog.logI(
+                    sourceName,
+                    "Cloud-disk lyric via network for id=$songId, bilingual=${split.translation != null}"
+                )
+                val cached = JSONObject().apply {
+                    put("code", 200)
+                    put("lrc", JSONObject().put("lyric", split.main))
+                    split.translation?.takeIf { it.isNotBlank() }
+                        ?.let { put("tlyric", JSONObject().put("lyric", it)) }
+                }
+                cache(songId, cached)
+                return finishWithDoc(songId, identity, split.main, split.translation, null)
+            }
+        }
+
         if (main.isBlank()) {
             // 不构成确定结论。平台对确实没有歌词的曲目会带 `nolyric` 标记，该情形已在上方返回；
             // 走到这里只说明两个端点的歌词通道都空，可能是空壳响应（参数、区域或鉴权导致
@@ -101,14 +129,94 @@ class NeteaseApiSource : LyricSource {
 
         val translation = lyricText(payload, "ytlrc").ifBlank { lyricText(payload, "tlyric") }
         val phonetic = lyricText(payload, "yromalrc").ifBlank { lyricText(payload, "romalrc") }
+        return finishWithDoc(songId, identity, main, translation, phonetic)
+    }
 
+    /** 云盘未匹配曲占位判定：uncollected 标记或整段只有「暂无歌词」占位文本 */
+    internal fun isCloudPlaceholder(payload: JSONObject, main: String): Boolean =
+        payload.optBoolean("uncollected", false) || main.contains("暂无歌词")
+
+    /**
+     * 云盘双语 lrc 预拆：同一时间戳恰两行、且一行含中文、另一行不含中文时，
+     * 拆成 非中文=主歌词、中文=翻译（与行序无关）；其余行原样归主歌词。
+     * 没有可拆的配对时 translation 为 null，主歌词保持原样。
+     */
+    internal fun splitCloudBilingual(lrc: String): CloudBilingualSplit {
+        val head = Regex("""^\[(\d+):(\d+)(?:[.:](\d+))?](.*)$""")
+        val cjk = Regex("[\\u4e00-\\u9fff]")
+        val rows = ArrayList<Row>()
+        val order = ArrayList<Any>()
+        for (line in lrc.split('\n')) {
+            val text = line.trim()
+            if (text.isEmpty()) continue
+            val match = head.matchEntire(text)
+            if (match == null) {
+                order += text
+                continue
+            }
+            val frac = match.groupValues[3]
+            val startMs = match.groupValues[1].toLong() * 60_000L +
+                match.groupValues[2].toLong() * 1_000L +
+                if (frac.isEmpty()) 0L else frac.padEnd(3, '0').take(3).toLong()
+            val row = Row(text, startMs, match.groupValues[4])
+            rows += row
+            order += row
+        }
+        if (rows.size < 2) return CloudBilingualSplit(lrc, null)
+
+        val byStart = rows.groupBy { it.startMs }
+        val mainLines = ArrayList<String>()
+        val tranLines = ArrayList<String>()
+        val handled = HashSet<Long>()
+        var paired = false
+        for (item in order) {
+            if (item is String) {
+                mainLines += item
+                continue
+            }
+            val row = item as Row
+            if (!handled.add(row.startMs)) continue
+            val group = byStart.getValue(row.startMs)
+            if (group.size == 2 && group[0].body.isNotBlank() && group[1].body.isNotBlank() &&
+                cjk.containsMatchIn(group[0].body) != cjk.containsMatchIn(group[1].body)
+            ) {
+                val cn = if (cjk.containsMatchIn(group[0].body)) group[0] else group[1]
+                val nonCn = if (cn === group[0]) group[1] else group[0]
+                mainLines += nonCn.raw
+                tranLines += cn.raw
+                paired = true
+            } else {
+                for (r in group) mainLines += r.raw
+            }
+        }
+        return if (!paired) {
+            CloudBilingualSplit(lrc, null)
+        } else {
+            CloudBilingualSplit(
+                mainLines.joinToString("\n"),
+                tranLines.joinToString("\n").ifBlank { null },
+            )
+        }
+    }
+
+    private class Row(val raw: String, val startMs: Long, val body: String)
+
+    internal data class CloudBilingualSplit(val main: String, val translation: String?)
+
+    private fun finishWithDoc(
+        songId: Long,
+        identity: TrackIdentity,
+        main: String,
+        translation: String?,
+        phonetic: String?,
+    ): LyricOutcome {
         val doc = LyricDiag.parse(
             sourceName,
             LyricRequest(
                 format = LyricFormat.GENERAL,
                 text = main,
-                translationText = translation.ifEmpty { null },
-                phoneticText = phonetic.ifEmpty { null },
+                translationText = translation?.ifEmpty { null },
+                phoneticText = phonetic?.ifEmpty { null },
                 title = identity.title,
                 artist = identity.artist,
                 durationMs = identity.durationMs,
@@ -133,7 +241,7 @@ class NeteaseApiSource : LyricSource {
 
         // 首选 EAPI 端点：字段最全（含 yrc / yromalrc）
         //
-        // lv/tv/rv/yv/ytv/yrv 取 0 表示请求该路载荷，不是关闭：实测 0、1、-1 三种取值
+        // lv/tv/rv/yv/ytv/yrv 取 0 表示请求该路载荷，不是关闭：0、1、-1 三种取值
         // 的响应逐字节相同，而 0 确实能拿到 yrc / ytlrc / yromalrc 三路逐字载荷，
         // 因此这几个参数保持为 0。某首曲目没有 yrc 是该曲目本身没有逐字歌词，与参数无关。
         val primary = post(
@@ -334,10 +442,49 @@ class NeteaseApiSource : LyricSource {
         return value
     }
 
+    /** 纯网络云盘取词：GET /api/cloud/lyric/get，依赖宿主 userId。返回行级 lrc，失败返回 null。 */
+    private fun fetchCloudNetwork(songId: Long): String? {
+        val userId = userIdSource?.userId() ?: 0L
+        if (userId <= 0L) {
+            cloudDiag("netapi skip id=$songId userId=0")
+            return null
+        }
+        val payload = get("$URL_CLOUD?songId=$songId&userId=$userId&kv=0&lv=0")
+        if (payload == null) {
+            cloudDiag("netapi error id=$songId request failed")
+            return null
+        }
+        val code = payload.optInt("code", 0)
+        val lrc = payload.optString("lrc", "")
+        val hasLrc = lrc.isNotBlank()
+        cloudDiag("netapi id=$songId code=$code userId=$userId hasLrc=$hasLrc")
+        if (code != 200 || !hasLrc) return null
+        return lrc
+    }
+
+    private fun cloudDiag(message: String) {
+        // 跟随项目诊断总开关：发布版默认关闭（LyricDiag.enabled = DEBUG || LOG_D），
+        // 避免正式包持续写盘；并限制单文件大小，防止无限增长。
+        if (!LyricDiag.enabled) return
+        try {
+            val context = AbsPublisher.getAppContext() ?: return
+            val dir = java.io.File(context.cacheDir, "superlyric/diag")
+            if (!dir.isDirectory && !dir.mkdirs()) return
+            val file = java.io.File(dir, "netease_cloud.log")
+            if (file.length() > MAX_CLOUD_DIAG_BYTES) file.delete()
+            file.appendText(System.currentTimeMillis().toString() + " " + message + "\n")
+        } catch (_: Throwable) {
+            // 诊断不影响主流程
+        }
+    }
+
     private companion object {
         const val URL_V1 = "https://interface3.music.163.com/api/song/lyric/v1"
         const val URL_LEGACY = "https://music.163.com/api/song/lyric"
+        const val URL_CLOUD = "https://music.163.com/api/cloud/lyric/get"
         const val URL_SEARCH = "https://music.163.com/api/search/get"
+
+        const val MAX_CLOUD_DIAG_BYTES = 256 * 1024
 
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +

@@ -326,7 +326,7 @@ public final class AccessPolicy {
     /**
      * API 33 以下没有非 deprecated 的原始值读取口；仅此兼容分支局部抑制。
      */
-    @SuppressWarnings("deprecation")
+    @SuppressWarnings("deprecation") // API 33 以下无非弃用读取口，仅本兼容分支
     @Nullable
     private static Object legacyRawMetadata(@NonNull Bundle metadata, @NonNull String key) {
         return metadata.get(key);

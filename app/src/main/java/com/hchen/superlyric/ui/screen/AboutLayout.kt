@@ -103,7 +103,7 @@ private data class Contributor(
 )
 
 @Composable
-@SuppressLint("LocalContextGetResourceValueCall")
+@SuppressLint("LocalContextGetResourceValueCall") // Compose 局部 Context 读取资源，属预期
 fun AboutLayout(
     paddingValues: PaddingValues,
     modifier: Modifier = Modifier

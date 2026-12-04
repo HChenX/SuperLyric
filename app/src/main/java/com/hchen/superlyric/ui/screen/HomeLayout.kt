@@ -103,7 +103,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
-@SuppressLint("LocalContextGetResourceValueCall")
+@SuppressLint("LocalContextGetResourceValueCall") // Compose 局部 Context 读取资源，属预期
 fun HomeLayout(
     paddingValues: PaddingValues,
     modifier: Modifier = Modifier,
