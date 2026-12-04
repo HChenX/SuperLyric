@@ -98,7 +98,7 @@ internal object KrcLanguage {
 
         for (element in content) {
             val item = runCatching { element.asJsonObject }.getOrNull() ?: continue
-            // 实测 type 0 是罗马音、type 1 是译文；language 字段在样本中恒为 0，
+            // type 0 是罗马音、type 1 是译文；language 字段恒为 0，
             // 不能用来区分通道。类型未知时宁可不挂，也不猜错通道。
             val type = runCatching { item.get("type").asInt }.getOrNull() ?: continue
             val channel = when (type) {

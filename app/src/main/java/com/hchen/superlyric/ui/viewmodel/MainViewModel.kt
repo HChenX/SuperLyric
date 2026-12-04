@@ -180,7 +180,7 @@ class MainViewModelFactory(
     private val removeAppLoadedListener: (Runnable) -> Unit,
     private val reloadApps: () -> CompletableFuture<Void>
 ) : ViewModelProvider.Factory {
-    @Suppress("UNCHECKED_CAST")
+    @Suppress("UNCHECKED_CAST") // 工厂返回泛型 T，类型由 modelClass 保证
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return MainViewModel(
             addPrefsReadyListener,

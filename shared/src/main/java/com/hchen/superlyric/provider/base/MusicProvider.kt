@@ -326,7 +326,7 @@ abstract class MusicProvider : AbsPublisher() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
             } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
+                @Suppress("UnspecifiedRegisterReceiverFlag") // 旧 SDK 分支无需导出标志
                 context.registerReceiver(receiver, filter)
             }
         } catch (t: Throwable) {

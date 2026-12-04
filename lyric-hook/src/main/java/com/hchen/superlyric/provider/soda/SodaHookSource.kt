@@ -152,7 +152,7 @@ class SodaHookSource : InstallableLyricSource {
 
             // 标识相等只是"更强"的证据，不是准入门槛：汽水对同一个播放项会给出两套命名空间
             // （媒体会话的 MEDIA_ID 是 UGC 片段 id，歌词实体的 trackId 是曲目 id），
-            // 实测两者并不相等。按不相等就丢弃，等于切歌后整首取不到词
+            // 两者并不相等。按不相等就丢弃，等于切歌后整首取不到词
             accept(captured, matchesCurrent(captured.trackId))
         }
     }
@@ -247,7 +247,7 @@ class SodaHookSource : InstallableLyricSource {
         current: TrackIdentity?,
     ): LyricOutcome {
         // TEXT / 未知标签交给内容嗅探：宿主的标签只作提示，正文自身的结构才是判据。
-        // 标签与正文不符时（实测有宿主把逐字载荷标成纯文本），按标签走会整首丢词
+        // 标签与正文不符时（有宿主会把逐字载荷标成纯文本），按标签走会整首丢词
         val format = when (main.type.uppercase()) {
             "KRC" -> LyricFormat.KRC
             "LRC" -> LyricFormat.GENERAL
@@ -294,7 +294,7 @@ class SodaHookSource : InstallableLyricSource {
      *
      * 只作为"更强的证据"使用，不作为准入门槛：汽水对同一个播放项会给出两套命名空间的 id
      * （媒体会话的 `MEDIA_ID` 是 UGC 片段 id，歌词实体的 `trackId` 是曲目 id），
-     * 实测二者不相等。把不相等当成"上一首迟到的载荷"会直接丢掉整首词
+     * 二者不相等。把不相等当成"上一首迟到的载荷"会直接丢掉整首词
      *
      * 任意一侧缺标识时返回 true：歌词先于元数据到达时两边都还没有标识
      */
