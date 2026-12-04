@@ -18,68 +18,50 @@
  */
 package com.hchen.superlyric.provider.netease;
 
-import androidx.annotation.NonNull;
+import android.content.Context;
+import android.content.SharedPreferences;
 
-import com.hchen.hooktool.core.CoreTool;
-import com.hchen.hooktool.hook.AbsHook;
-import com.hchen.hooktool.log.XposedLog;
-
-import java.lang.reflect.Method;
+import com.hchen.superlyric.publisher.AbsPublisher;
 
 /**
- * 宿主登录用户 ID 捕获：hook Profile.getUserId()，供纯网络云盘取词使用。
+ * 宿主登录用户 ID：直接读宿主 prefs 的 currentUserId（退 userId / URS_USER_ID_KEY）。
+ * 无 hook、无网络；同一进程内 SharedPreferences 共享，切换账号即时反映。
  */
 public final class NeteaseUserId {
-    private static final String TAG = "NeteaseUserId";
-
-    /** 宿主登录用户 ID；0 表示未知 */
-    private static volatile long sUserId;
+    private static final String PREFS = "com.netease.cloudmusic.preferences";
+    private static final String KEY_CURRENT_UID = "currentUserId";
+    private static final String KEY_UID = "userId";
+    private static final String PREFS_LOGIN = "core_login_sp";
+    private static final String KEY_URS_UID = "URS_USER_ID_KEY";
 
     private NeteaseUserId() {
     }
 
-    public static void install(@NonNull ClassLoader loader) {
+    /** 当前登录用户 ID；0 表示未知或未登录 */
+    public static long current() {
+        Context context = AbsPublisher.getAppContext();
+        if (context == null) return 0L;
         try {
-            Class<?> profile = CoreTool.findClassIfExists("com.netease.cloudmusic.meta.Profile", loader);
-            if (profile == null) {
-                XposedLog.logW(TAG, "Profile class not found; userId unavailable");
-                return;
-            }
-            Method getUserId = null;
-            for (Method method : profile.getDeclaredMethods()) {
-                if ("getUserId".equals(method.getName()) && method.getParameterCount() == 0
-                        && method.getReturnType() == long.class) {
-                    getUserId = method;
-                    break;
-                }
-            }
-            if (getUserId == null) {
-                XposedLog.logW(TAG, "Profile.getUserId not found");
-                return;
-            }
-            getUserId.setAccessible(true);
-            CoreTool.hookAll(new Method[]{getUserId}, new AbsHook() {
-                @Override
-                public void after() {
-                    if (sUserId > 0) {
-                        unhookSelf();
-                        return;
-                    }
-                    Object result = getResult();
-                    if (result instanceof Number && ((Number) result).longValue() > 0) {
-                        sUserId = ((Number) result).longValue();
-                        unhookSelf();
-                        XposedLog.logD(TAG, "Captured host userId=" + sUserId);
-                    }
-                }
-            });
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            long uid = prefs.getLong(KEY_CURRENT_UID, 0L);
+            if (uid > 0L) return uid;
+            long uidByString = parseUid(prefs.getString(KEY_UID, null));
+            if (uidByString > 0L) return uidByString;
+            SharedPreferences login = context.getSharedPreferences(PREFS_LOGIN, Context.MODE_PRIVATE);
+            return parseUid(login.getString(KEY_URS_UID, null));
         } catch (Throwable t) {
-            XposedLog.logW(TAG, "userId capture failed: " + t.getMessage());
+            return 0L;
         }
     }
 
-    /** 当前捕获的宿主登录用户 ID；0 表示未知 */
-    public static long current() {
-        return sUserId;
+    // package-private：供 NeteaseUserIdTest 直接调用
+    static long parseUid(String raw) {
+        if (raw == null || raw.isEmpty()) return 0L;
+        try {
+            long value = Long.parseLong(raw.trim());
+            return value > 0L ? value : 0L;
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 }

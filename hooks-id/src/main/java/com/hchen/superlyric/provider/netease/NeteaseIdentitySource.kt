@@ -19,7 +19,6 @@
 package com.hchen.superlyric.provider.netease
 
 import android.media.MediaMetadata
-import com.hchen.hooktool.ModuleData
 import com.hchen.superlyric.identity.BaseIdentitySource
 import com.hchen.superlyric.kernel.catalog.CatalogId
 import com.hchen.superlyric.kernel.catalog.CatalogIds
@@ -30,7 +29,6 @@ import com.hchen.superlyric.shared.hostString
 class NeteaseIdentitySource(private val providerTag: String) : BaseIdentitySource() {
     override fun install() {
         NeteaseAnchors.installWrapperBypass()
-        NeteaseUserId.install(ModuleData.getClassLoader())
     }
 
     override fun current(metadata: MediaMetadata): TrackIdentity = current(
