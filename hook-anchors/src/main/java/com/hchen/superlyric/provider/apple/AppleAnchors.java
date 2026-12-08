@@ -62,8 +62,11 @@ public final class AppleAnchors {
 
     private static final String PLAYBACK_ITEM_CLASS = "com.apple.android.music.model.PlaybackItem";
 
-    private static final String VIEW_MODEL_CACHE_KEY = "apple_lyrics_view_model_class_v1";
-    private static final String VIEW_MODEL_ANCHOR = "currentPlaybackItem";
+    /**
+     * 歌词 ViewModel 的类名，宿主未混淆该包，类名跨版本稳定
+     */
+    private static final String VIEW_MODEL_CLASS = "com.apple.android.music.player.viewmodel.PlayerLyricsViewModel";
+
     private static final String PM_CACHE_KEY = "apple_pm_class_v1";
 
     /**
@@ -221,9 +224,9 @@ public final class AppleAnchors {
 
     private static void hookBuildTimeRangeToLyricsMap() {
         try {
-            Class<?> viewModelClass = locateClass(VIEW_MODEL_CACHE_KEY, VIEW_MODEL_ANCHOR);
+            Class<?> viewModelClass = CoreTool.findClass(VIEW_MODEL_CLASS);
             if (viewModelClass == null) {
-                XposedLog.logW(TAG, "DexKit could not locate lyric view model");
+                XposedLog.logW(TAG, "Could not find lyric view model: " + VIEW_MODEL_CLASS);
                 return;
             }
             Method loadLyrics = findVoidMethod(viewModelClass, CoreTool.findClass(PLAYBACK_ITEM_CLASS));
