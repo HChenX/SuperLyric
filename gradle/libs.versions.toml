@@ -1,13 +1,13 @@
 [versions]
 # android
 agp = "9.5.2"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 appcompat = "1.8.0"
 annotation = "1.11.0"
-uiGraphics = "1.13.0"
-composeBom = "2026.11.01"
-foundationAndroid = "1.13.0"
-activityCompose = "1.13.0"
+uiGraphics = "1.13.1"
+composeBom = "2026.12.00"
+foundationAndroid = "1.13.1"
+activityCompose = "1.13.1"
 lifecycleViewmodelKtx = "2.11.1"
 # miuix
 miuixAndroid = "0.9.4"
@@ -16,11 +16,11 @@ api = "102.0.0"
 service = "102.0.0"
 hooktool = "3.2.2"
 # dexkit
-dexkit = "2.3.0"
+dexkit = "2.3.1"
 dexkitcache = "1.1"
 gson = "2.15.0"
-json = "20260814"
-mmkv = "2.4.3"
+json = "20261213"
+mmkv = "2.5.0"
 # okhttp
 okhttp = "5.5.1"
 # superlyricapi

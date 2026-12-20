@@ -137,7 +137,7 @@ object LyricPipeline {
         onTrace: ((LyricParseTrace) -> Unit)? = null,
     ): LyricDoc? {
         fun trace(trace: LyricParseTrace) {
-            if (onTrace != null) runCatching { onTrace(trace) }
+            if (onTrace != null) runCatching { onTrace(trace) }.getOrDefault(Unit)
         }
 
         val content = resolveContent(request) ?: return null

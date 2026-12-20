@@ -35,7 +35,7 @@ abstract class BaseIdentitySource : HostIdentitySource {
     protected fun update(value: HostTrackFacts) {
         facts.set(value)
         for (listener in listeners) {
-            runCatching { listener(value) }
+            runCatching { listener(value) }.getOrDefault(Unit)
         }
     }
 

@@ -44,7 +44,7 @@ class FetchSlot(private val executor: Executor = FETCH_POOL) {
         sequence.incrementAndGet()
         // 取消在途 Call，而不是只丢弃结果：过期代际不再继续跑 2 URL × 2 profile。
         for (call in calls) {
-            runCatching { call.cancel() }
+            runCatching { call.cancel() }.getOrDefault(Unit)
         }
         calls.clear()
     }
