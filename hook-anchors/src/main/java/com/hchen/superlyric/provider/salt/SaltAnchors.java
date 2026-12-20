@@ -212,6 +212,9 @@ public final class SaltAnchors {
      * 歌词页面订阅时生成，切歌时零触发。{@code MusicController} 内部以 {@code Song} 为
      * 参数的回调稳定触发，且 {@code Song} 带 {@code @Keep}、{@code Song.getId()} 与
      * {@link LyricsListener#onLyrics} 的 songId 完全一致，可精确关联。
+     *
+     * <p>先按旧的精确签名匹配，未命中再退化为静态且首参为 {@code Song}；
+     * 宿主换签名时探针仍能挂上，两个版本共用这一条路径。
      */
     private static void installSongProbe(
         @NonNull Class<?> controllerClass,
@@ -229,7 +232,7 @@ public final class SaltAnchors {
                 new Class<?>[]{songClass, long.class, long.class, Long.class}
             );
             if (hooked == 0) {
-                // 13.0 静态回调参数表变化，退化为静态且首参为 Song 的宽松匹配
+                // 精确签名未命中时退化为静态且首参为 Song，避免宿主编译期改参表后探针失效
                 hooked = hookSongCallbackByFirstArg(controllerClass, listener, songClass);
             }
             if (hooked == 0) {
@@ -269,6 +272,9 @@ public final class SaltAnchors {
 
     /**
      * Fallback probe match: static methods whose first parameter is {@code Song}.
+     *
+     * <p>These are pure Song accessors on MusicController; hooking only observes the
+     * first argument, so an extra parameter or a non-void return cannot corrupt the host.
      */
     private static int hookSongCallbackByFirstArg(
         @NonNull Class<?> controllerClass,
@@ -344,10 +350,9 @@ public final class SaltAnchors {
     /**
      * Locate the sourceText field on LyricsDocument.
      *
-     * <p>Salt 12.9.0 has exactly one instance String field. Salt 13.0.0-alpha02 adds
-     * version/layout strings; the first declared String field is still sourceText, which
-     * {@code toString()} prints after {@code LyricsDocument(sourceText=}. Take it by
-     * declaration order instead of requiring type uniqueness.
+     * <p>sourceText is the first declared instance String field. Other instance String
+     * fields may exist next to it, so pick by declaration order rather than requiring a
+     * unique String type. A wrong pick would hand the parser a non-lyric string.
      */
     @Nullable
     private static Field findSourceTextField(@NonNull Class<?> documentClass) {
@@ -367,6 +372,7 @@ public final class SaltAnchors {
         return candidate;
     }
 
+    /** Instance String field count, logged next to the chosen sourceText field. */
     private static int countStringFields(@NonNull Class<?> documentClass) {
         int count = 0;
         for (Field field : documentClass.getDeclaredFields()) {
