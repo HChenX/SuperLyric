@@ -143,6 +143,8 @@ public final class SaltAnchors {
                 XposedLog.logW(TAG, "No String field found on LyricsDocument");
                 return;
             }
+            XposedLog.logI(TAG, "LyricsDocument sourceText field: " + sourceField.getName()
+                + ", String fields=" + countStringFields(documentClass));
 
             Class<?> controllerClass = CoreTool.findClassIfExists(CONTROLLER_CLASS);
             if (controllerClass == null) {
@@ -227,6 +229,10 @@ public final class SaltAnchors {
                 new Class<?>[]{songClass, long.class, long.class, Long.class}
             );
             if (hooked == 0) {
+                // 13.0 静态回调参数表变化，退化为静态且首参为 Song 的宽松匹配
+                hooked = hookSongCallbackByFirstArg(controllerClass, listener, songClass);
+            }
+            if (hooked == 0) {
                 XposedLog.logW(TAG, "Song callback signature not found; real track info unavailable");
                 return;
             }
@@ -247,6 +253,33 @@ public final class SaltAnchors {
             if (!Modifier.isStatic(method.getModifiers())) continue;
             if (method.getReturnType() != void.class) continue;
             if (!Arrays.equals(method.getParameterTypes(), expected)) continue;
+            method.setAccessible(true);
+            targets.add(method);
+        }
+        if (targets.isEmpty()) return 0;
+
+        CoreTool.hookAll(targets.toArray(new Method[0]), new AbsHook() {
+            @Override
+            public void after() {
+                reportSong(getArg(0), listener);
+            }
+        });
+        return targets.size();
+    }
+
+    /**
+     * Fallback probe match: static methods whose first parameter is {@code Song}.
+     */
+    private static int hookSongCallbackByFirstArg(
+        @NonNull Class<?> controllerClass,
+        @NonNull LyricsListener listener,
+        @NonNull Class<?> songClass
+    ) {
+        List<Method> targets = new ArrayList<>();
+        for (Method method : controllerClass.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers())) continue;
+            Class<?>[] params = method.getParameterTypes();
+            if (params.length < 1 || params[0] != songClass) continue;
             method.setAccessible(true);
             targets.add(method);
         }
@@ -309,7 +342,12 @@ public final class SaltAnchors {
     }
 
     /**
-     * 按类型唯一性定位原始文本字段
+     * Locate the sourceText field on LyricsDocument.
+     *
+     * <p>Salt 12.9.0 has exactly one instance String field. Salt 13.0.0-alpha02 adds
+     * version/layout strings; the first declared String field is still sourceText, which
+     * {@code toString()} prints after {@code LyricsDocument(sourceText=}. Take it by
+     * declaration order instead of requiring type uniqueness.
      */
     @Nullable
     private static Field findSourceTextField(@NonNull Class<?> documentClass) {
@@ -317,14 +355,24 @@ public final class SaltAnchors {
         for (Field field : documentClass.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers())) continue;
             if (field.getType() != String.class) continue;
-            if (candidate != null) {
-                // 出现第二个字符串字段说明类型唯一性假设不成立，宁可不挂
-                XposedLog.logW(TAG, "LyricsDocument has more than one String field; aborting");
-                return null;
+            if (candidate == null) {
+                field.setAccessible(true);
+                candidate = field;
+                continue;
             }
-            field.setAccessible(true);
-            candidate = field;
+            XposedLog.logW(TAG, "LyricsDocument has more than one String field; using "
+                + candidate.getName());
+            return candidate;
         }
         return candidate;
+    }
+
+    private static int countStringFields(@NonNull Class<?> documentClass) {
+        int count = 0;
+        for (Field field : documentClass.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            if (field.getType() == String.class) count++;
+        }
+        return count;
     }
 }
