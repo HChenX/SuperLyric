@@ -224,7 +224,7 @@ public final class AppleAnchors {
 
     private static void hookBuildTimeRangeToLyricsMap() {
         try {
-            Class<?> viewModelClass = CoreTool.findClass(VIEW_MODEL_CLASS);
+            Class<?> viewModelClass = CoreTool.findClassIfExists(VIEW_MODEL_CLASS);
             if (viewModelClass == null) {
                 XposedLog.logW(TAG, "Could not find lyric view model: " + VIEW_MODEL_CLASS);
                 return;
