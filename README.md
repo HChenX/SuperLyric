@@ -16,8 +16,8 @@
 | :--- | :--- | :--- |
 | Apple Music | com.apple.android.music | Hook 获取 |
 | 波点音乐 | cn.wenyu.bodian | Hook 获取 + 酷狗兜底 |
-| 酷狗音乐 | com.kugou.android | 网络获取 |
-| 酷狗概念版 | com.kugou.android.lite | 网络获取 |
+| 酷狗音乐 | com.kugou.android | Hook 获取 |
+| 酷狗概念版 | com.kugou.android.lite | Hook 获取 |
 | 酷我音乐 | cn.kuwo.player | Hook 获取 + 酷狗兜底 |
 | 酷我音乐车机版 | cn.kuwo.kwmusiccar | Hook 获取 + 酷狗兜底 |
 | 咪咕音乐 | cmccwm.mobilemusic | Hook 获取 + 酷狗兜底 |

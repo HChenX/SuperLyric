@@ -16,8 +16,8 @@ An LSPosed module that publishes lyrics from music apps to Android over Binder.
 | :--- | :--- | :--- |
 | Apple Music | com.apple.android.music | Hook |
 | BoDian Music | cn.wenyu.bodian | Hook + Kugou fallback |
-| Kugou Music | com.kugou.android | Network |
-| Kugou Music Lite | com.kugou.android.lite | Network |
+| Kugou Music | com.kugou.android | Hook |
+| Kugou Music Lite | com.kugou.android.lite | Hook |
 | Kuwo Music | cn.kuwo.player | Hook + Kugou fallback |
 | Kuwo Music Car | cn.kuwo.kwmusiccar | Hook + Kugou fallback |
 | Migu Music | cmccwm.mobilemusic | Hook + Kugou fallback |

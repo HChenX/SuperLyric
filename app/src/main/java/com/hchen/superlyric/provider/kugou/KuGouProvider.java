@@ -21,15 +21,11 @@ package com.hchen.superlyric.provider.kugou;
 import androidx.annotation.NonNull;
 
 import com.hchen.processor.HookThis;
+import com.hchen.superlyric.kernel.orchestrate.LyricOrchestrator;
 import com.hchen.superlyric.provider.base.LyricPlan;
 import com.hchen.superlyric.provider.base.MusicProvider;
+import com.hchen.superlyric.shared.HostIdentitySource;
 
-/**
- * 酷狗音乐歌词提供者：仅走官方 API 路径。
- * <p>
- * 宿主不把原生歌词报文写入磁盘，没有可用的 Hook 路径。MEDIA_ID 可能先后上报多个哈希，
- * 直查落空时必须回退到「歌名 + 歌手」检索，否则会把有歌词的曲目误判为无歌词。
- */
 @HookThis(targetPackage = "com.kugou.android")
 public class KuGouProvider extends MusicProvider {
     private static final String TAG = "KuGouProvider";
@@ -42,7 +38,19 @@ public class KuGouProvider extends MusicProvider {
 
     @NonNull
     @Override
+    protected HostIdentitySource createIdentitySource() {
+        return new KuGouIdentitySource(getProviderTag());
+    }
+
+    @NonNull
+    @Override
     protected LyricPlan createLyricPlan() {
-        return new LyricPlan(null, new KuGouApiSource());
+        return new LyricPlan(new KuGouHookSource(), null);
+    }
+
+    @NonNull
+    @Override
+    protected LyricOrchestrator.Config orchestratorConfig() {
+        return new LyricOrchestrator.Config(800L, 3, 500L, 3_000L, true);
     }
 }
