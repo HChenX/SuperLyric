@@ -39,7 +39,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -49,6 +48,10 @@ import java.util.List;
  * 也用它导出。该文本尚未经过宿主内部 {@code VerbatimLyricsParserImpl.e()} 对相邻词元的
  * 重叠裁切，因此逐字时戳不会出现 0ms 坍缩。拿到 {@code sourceText} 后无需再反射
  * {@code LyricsLine} / {@code LyricsCell} 行/词模型，本实现只读取一个 String 字段。
+ *
+ * <p>13.0.0-alpha02 起宿主在 {@code LyricsDocument} 上还带有其它非歌词 String 状态，
+ * 不能再按「唯一 String 字段」取 sourceText，改为按 toString 锚点判定（见
+ * {@link #matchSourceTextField}）。旧版宿主仍然只有一个 String 字段，走原路径，行为不变。
  */
 public final class SaltAnchors {
     private static final String TAG = "SaltAnchors";
@@ -62,6 +65,11 @@ public final class SaltAnchors {
     private static final String CONTROLLER_CLASS = "com.salt.music.service.MusicController";
 
     private static volatile boolean sInstalled;
+    /**
+     * sourceText 字段。安装期能唯一定位时立即写入；多 String 字段时留空，
+     * 由首个文档实例上的 {@link #matchSourceTextField} 惰性解析后写入。
+     */
+    private static volatile Field sSourceField;
     private static final AnchorBus<LyricEvent> LYRICS_BUS = new AnchorBus<>();
     private static final AnchorBus<SongEvent> SONG_BUS = new AnchorBus<>();
 
@@ -138,8 +146,8 @@ public final class SaltAnchors {
                 XposedLog.logW(TAG, "DexKit could not locate LyricsDocument");
                 return;
             }
-            Field sourceField = findSourceTextField(documentClass);
-            if (sourceField == null) {
+            sSourceField = findSourceTextField(documentClass);
+            if (sSourceField == null && collectStringFields(documentClass).isEmpty()) {
                 XposedLog.logW(TAG, "No String field found on LyricsDocument");
                 return;
             }
@@ -176,7 +184,15 @@ public final class SaltAnchors {
                 @Override
                 public void after() {
                     Object document = getArg(0);
-                    Object source = document == null ? null : CoreTool.getField(sourceField, document);
+                    if (document == null) return;
+                    Field field = sSourceField;
+                    if (field == null) {
+                        field = matchSourceTextField(document);
+                        if (field == null) return;
+                        sSourceField = field;
+                        XposedLog.logI(TAG, "Resolved sourceText field via toString anchor: " + field.getName());
+                    }
+                    Object source = CoreTool.getField(field, document);
                     String sourceText = source instanceof String text ? text.trim() : "";
                     if (sourceText.isEmpty()) return;
                     listener.onLyrics(sourceText, getArg(1) instanceof String songId ? songId.trim() : "");
@@ -222,10 +238,7 @@ public final class SaltAnchors {
                 return;
             }
 
-            int hooked = hookSongCallback(
-                controllerClass, listener,
-                new Class<?>[]{songClass, long.class, long.class, Long.class}
-            );
+            int hooked = hookSongCallback(controllerClass, songClass, listener);
             if (hooked == 0) {
                 XposedLog.logW(TAG, "Song callback signature not found; real track info unavailable");
                 return;
@@ -237,28 +250,56 @@ public final class SaltAnchors {
         }
     }
 
+    /**
+     * 匹配以 {@code (Song, long, long, Long)} 为核心形状的曲目回调并挂载。
+     *
+     * <p>回调形状在 13.0.0-alpha02 上演化过：旧版是精确的
+     * {@code static (Song, long, long, Long)}，新版被 R8 合并成带捕获 receiver 与附加
+     * 参数的合成方法（{@code (MusicController, Song, long, long, Long, boolean, ...)}），
+     * 精确匹配会漏挂。核心形状之前可以夹捕获 receiver，之后可以再接标志位参数；
+     * 只挂 static void，取数点语义与旧版一致。{@code Song} 下标在挂载时确定，回调里
+     * 按该下标取参。
+     */
     private static int hookSongCallback(
         @NonNull Class<?> controllerClass,
-        @NonNull LyricsListener listener,
-        @NonNull Class<?>[] expected
+        @NonNull Class<?> songClass,
+        @NonNull LyricsListener listener
     ) {
-        List<Method> targets = new ArrayList<>();
+        int hooked = 0;
         for (Method method : controllerClass.getDeclaredMethods()) {
             if (!Modifier.isStatic(method.getModifiers())) continue;
             if (method.getReturnType() != void.class) continue;
-            if (!Arrays.equals(method.getParameterTypes(), expected)) continue;
-            method.setAccessible(true);
-            targets.add(method);
-        }
-        if (targets.isEmpty()) return 0;
+            int songIndex = findSongCoreIndex(method.getParameterTypes(), songClass);
+            if (songIndex < 0) continue;
 
-        CoreTool.hookAll(targets.toArray(new Method[0]), new AbsHook() {
-            @Override
-            public void after() {
-                reportSong(getArg(0), listener);
+            method.setAccessible(true);
+            final int argIndex = songIndex;
+            CoreTool.hook(method, new AbsHook() {
+                @Override
+                public void after() {
+                    reportSong(getArg(argIndex), listener);
+                }
+            });
+            hooked++;
+        }
+        return hooked;
+    }
+
+    /**
+     * 返回 {@code Song} 在参数表中的下标：该下标起必须是 {@code (Song, long, long, Long)}，
+     * 其前后允许存在附加参数。找不到返回 -1。
+     */
+    private static int findSongCoreIndex(@NonNull Class<?>[] params, @NonNull Class<?> songClass) {
+        for (int i = 0; i < params.length; i++) {
+            if (params[i] != songClass) continue;
+            if (i + 3 >= params.length) continue;
+            if (params[i + 1] == long.class
+                && params[i + 2] == long.class
+                && params[i + 3] == Long.class) {
+                return i;
             }
-        });
-        return targets.size();
+        }
+        return -1;
     }
 
     /**
@@ -309,22 +350,67 @@ public final class SaltAnchors {
     }
 
     /**
-     * 按类型唯一性定位原始文本字段
+     * 安装期定位原始文本字段。
+     *
+     * <p>旧版宿主只有一个 String 字段（即 {@code sourceText}），按唯一性直接返回。
+     * 13.0.0-alpha02 起同类上还带有其它非歌词 String 状态，唯一性不再成立；此时优先取
+     * 名为 {@code sourceText} 的字段（debug 构建），否则返回 null，留给
+     * {@link #matchSourceTextField} 在首个文档实例上按 toString 锚点判定。
      */
     @Nullable
     private static Field findSourceTextField(@NonNull Class<?> documentClass) {
-        Field candidate = null;
+        List<Field> stringFields = collectStringFields(documentClass);
+        if (stringFields.isEmpty()) return null;
+        if (stringFields.size() == 1) return stringFields.get(0);
+        for (Field field : stringFields) {
+            if ("sourceText".equals(field.getName())) return field;
+        }
+        return null;
+    }
+
+    /**
+     * 从文档实例的 toString() 渲染中把 sourceText 字段识别出来。
+     *
+     * <p>toString 形如 {@code "LyricsDocument(sourceText=" + F + ", lyricsLines=" + ...}，
+     * 把各 String 字段的值与锚点之后的渲染文本比对，值紧贴锚点的那个字段就是 sourceText。
+     * 混淆改名不影响该判据；多个字段同值时取声明顺序靠前的（sourceText 是主构造器第一个
+     * 属性，dex 字段顺序与之一致）。
+     */
+    @Nullable
+    private static Field matchSourceTextField(@NonNull Object document) {
+        String rendered = String.valueOf(document);
+        if (!rendered.startsWith(DOCUMENT_ANCHOR)) return null;
+        String rest = rendered.substring(DOCUMENT_ANCHOR.length());
+        for (Field field : document.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            if (field.getType() != String.class) continue;
+            field.setAccessible(true);
+            String value;
+            try {
+                value = (String) field.get(document);
+            } catch (IllegalAccessException ignored) {
+                continue;
+            }
+            String shown = value == null ? "null" : value;
+            if (rest.startsWith(shown + ",") || rest.startsWith(shown + ")")) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 收集 {@code LyricsDocument} 上全部非静态 String 字段，保持声明顺序。
+     */
+    @NonNull
+    private static List<Field> collectStringFields(@NonNull Class<?> documentClass) {
+        List<Field> stringFields = new ArrayList<>();
         for (Field field : documentClass.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers())) continue;
             if (field.getType() != String.class) continue;
-            if (candidate != null) {
-                // 出现第二个字符串字段说明类型唯一性假设不成立，宁可不挂
-                XposedLog.logW(TAG, "LyricsDocument has more than one String field; aborting");
-                return null;
-            }
             field.setAccessible(true);
-            candidate = field;
+            stringFields.add(field);
         }
-        return candidate;
+        return stringFields;
     }
 }

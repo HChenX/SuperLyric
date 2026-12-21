@@ -114,9 +114,9 @@ android {
         abortOnError true
         checkReleaseBuilds true
         warningsAsErrors true
-        // 资源位置与 AGP 更新提示不作为项目代码门禁：头像保持 densityless 以免改变渲染，
-        // AGP 升级属于独立版本变更。
-        disable += ['IconLocation', 'AndroidGradlePluginVersion']
+        // 资源位置与依赖/AGP 更新提示不作为项目代码门禁：头像保持 densityless 以免改变渲染，
+        // AGP 与依赖升级属于独立版本变更，且 GradleDependency 会在上游发版时反复误伤 CI。
+        disable += ['IconLocation', 'AndroidGradlePluginVersion', 'GradleDependency']
     }
 
     testOptions {
