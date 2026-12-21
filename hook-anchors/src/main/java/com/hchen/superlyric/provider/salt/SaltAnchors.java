@@ -39,7 +39,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -239,10 +238,7 @@ public final class SaltAnchors {
                 return;
             }
 
-            int hooked = hookSongCallback(
-                controllerClass, listener,
-                new Class<?>[]{songClass, long.class, long.class, Long.class}
-            );
+            int hooked = hookSongCallback(controllerClass, songClass, listener);
             if (hooked == 0) {
                 XposedLog.logW(TAG, "Song callback signature not found; real track info unavailable");
                 return;
@@ -254,28 +250,56 @@ public final class SaltAnchors {
         }
     }
 
+    /**
+     * 匹配以 {@code (Song, long, long, Long)} 为核心形状的曲目回调并挂载。
+     *
+     * <p>回调形状在 13.0.0-alpha02 上演化过：旧版是精确的
+     * {@code static (Song, long, long, Long)}，新版被 R8 合并成带捕获 receiver 与附加
+     * 参数的合成方法（{@code (MusicController, Song, long, long, Long, boolean, ...)}），
+     * 精确匹配会漏挂。核心形状之前可以夹捕获 receiver，之后可以再接标志位参数；
+     * 只挂 static void，取数点语义与旧版一致。{@code Song} 下标在挂载时确定，回调里
+     * 按该下标取参。
+     */
     private static int hookSongCallback(
         @NonNull Class<?> controllerClass,
-        @NonNull LyricsListener listener,
-        @NonNull Class<?>[] expected
+        @NonNull Class<?> songClass,
+        @NonNull LyricsListener listener
     ) {
-        List<Method> targets = new ArrayList<>();
+        int hooked = 0;
         for (Method method : controllerClass.getDeclaredMethods()) {
             if (!Modifier.isStatic(method.getModifiers())) continue;
             if (method.getReturnType() != void.class) continue;
-            if (!Arrays.equals(method.getParameterTypes(), expected)) continue;
-            method.setAccessible(true);
-            targets.add(method);
-        }
-        if (targets.isEmpty()) return 0;
+            int songIndex = findSongCoreIndex(method.getParameterTypes(), songClass);
+            if (songIndex < 0) continue;
 
-        CoreTool.hookAll(targets.toArray(new Method[0]), new AbsHook() {
-            @Override
-            public void after() {
-                reportSong(getArg(0), listener);
+            method.setAccessible(true);
+            final int argIndex = songIndex;
+            CoreTool.hook(method, new AbsHook() {
+                @Override
+                public void after() {
+                    reportSong(getArg(argIndex), listener);
+                }
+            });
+            hooked++;
+        }
+        return hooked;
+    }
+
+    /**
+     * 返回 {@code Song} 在参数表中的下标：该下标起必须是 {@code (Song, long, long, Long)}，
+     * 其前后允许存在附加参数。找不到返回 -1。
+     */
+    private static int findSongCoreIndex(@NonNull Class<?>[] params, @NonNull Class<?> songClass) {
+        for (int i = 0; i < params.length; i++) {
+            if (params[i] != songClass) continue;
+            if (i + 3 >= params.length) continue;
+            if (params[i + 1] == long.class
+                && params[i + 2] == long.class
+                && params[i + 3] == Long.class) {
+                return i;
             }
-        });
-        return targets.size();
+        }
+        return -1;
     }
 
     /**
