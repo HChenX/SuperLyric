@@ -143,6 +143,8 @@ public final class SaltAnchors {
                 XposedLog.logW(TAG, "No String field found on LyricsDocument");
                 return;
             }
+            XposedLog.logI(TAG, "LyricsDocument sourceText field: " + sourceField.getName()
+                + ", String fields=" + countStringFields(documentClass));
 
             Class<?> controllerClass = CoreTool.findClassIfExists(CONTROLLER_CLASS);
             if (controllerClass == null) {
@@ -210,6 +212,9 @@ public final class SaltAnchors {
      * 歌词页面订阅时生成，切歌时零触发。{@code MusicController} 内部以 {@code Song} 为
      * 参数的回调稳定触发，且 {@code Song} 带 {@code @Keep}、{@code Song.getId()} 与
      * {@link LyricsListener#onLyrics} 的 songId 完全一致，可精确关联。
+     *
+     * <p>先按旧的精确签名匹配，未命中再退化为静态且首参为 {@code Song}；
+     * 宿主换签名时探针仍能挂上，两个版本共用这一条路径。
      */
     private static void installSongProbe(
         @NonNull Class<?> controllerClass,
@@ -226,6 +231,10 @@ public final class SaltAnchors {
                 controllerClass, listener,
                 new Class<?>[]{songClass, long.class, long.class, Long.class}
             );
+            if (hooked == 0) {
+                // 精确签名未命中时退化为静态且首参为 Song，避免宿主编译期改参表后探针失效
+                hooked = hookSongCallbackByFirstArg(controllerClass, listener, songClass);
+            }
             if (hooked == 0) {
                 XposedLog.logW(TAG, "Song callback signature not found; real track info unavailable");
                 return;
@@ -247,6 +256,36 @@ public final class SaltAnchors {
             if (!Modifier.isStatic(method.getModifiers())) continue;
             if (method.getReturnType() != void.class) continue;
             if (!Arrays.equals(method.getParameterTypes(), expected)) continue;
+            method.setAccessible(true);
+            targets.add(method);
+        }
+        if (targets.isEmpty()) return 0;
+
+        CoreTool.hookAll(targets.toArray(new Method[0]), new AbsHook() {
+            @Override
+            public void after() {
+                reportSong(getArg(0), listener);
+            }
+        });
+        return targets.size();
+    }
+
+    /**
+     * Fallback probe match: static methods whose first parameter is {@code Song}.
+     *
+     * <p>These are pure Song accessors on MusicController; hooking only observes the
+     * first argument, so an extra parameter or a non-void return cannot corrupt the host.
+     */
+    private static int hookSongCallbackByFirstArg(
+        @NonNull Class<?> controllerClass,
+        @NonNull LyricsListener listener,
+        @NonNull Class<?> songClass
+    ) {
+        List<Method> targets = new ArrayList<>();
+        for (Method method : controllerClass.getDeclaredMethods()) {
+            if (!Modifier.isStatic(method.getModifiers())) continue;
+            Class<?>[] params = method.getParameterTypes();
+            if (params.length < 1 || params[0] != songClass) continue;
             method.setAccessible(true);
             targets.add(method);
         }
@@ -309,7 +348,11 @@ public final class SaltAnchors {
     }
 
     /**
-     * 按类型唯一性定位原始文本字段
+     * Locate the sourceText field on LyricsDocument.
+     *
+     * <p>sourceText is the first declared instance String field. Other instance String
+     * fields may exist next to it, so pick by declaration order rather than requiring a
+     * unique String type. A wrong pick would hand the parser a non-lyric string.
      */
     @Nullable
     private static Field findSourceTextField(@NonNull Class<?> documentClass) {
@@ -317,14 +360,25 @@ public final class SaltAnchors {
         for (Field field : documentClass.getDeclaredFields()) {
             if (Modifier.isStatic(field.getModifiers())) continue;
             if (field.getType() != String.class) continue;
-            if (candidate != null) {
-                // 出现第二个字符串字段说明类型唯一性假设不成立，宁可不挂
-                XposedLog.logW(TAG, "LyricsDocument has more than one String field; aborting");
-                return null;
+            if (candidate == null) {
+                field.setAccessible(true);
+                candidate = field;
+                continue;
             }
-            field.setAccessible(true);
-            candidate = field;
+            XposedLog.logW(TAG, "LyricsDocument has more than one String field; using "
+                + candidate.getName());
+            return candidate;
         }
         return candidate;
+    }
+
+    /** Instance String field count, logged next to the chosen sourceText field. */
+    private static int countStringFields(@NonNull Class<?> documentClass) {
+        int count = 0;
+        for (Field field : documentClass.getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) continue;
+            if (field.getType() == String.class) count++;
+        }
+        return count;
     }
 }
