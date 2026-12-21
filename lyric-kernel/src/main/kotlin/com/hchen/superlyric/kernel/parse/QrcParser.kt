@@ -58,8 +58,11 @@ object QrcParser {
 
     private val OFFSET_PATTERN = Regex("""\[offset:\s*(-?\d+)]""", RegexOption.IGNORE_CASE)
 
-    /** 从属性串中取 LyricContent */
-    private val LYRIC_CONTENT_ATTR = Regex("""LyricContent="([^"]*)"""")
+    // QRC 正文可能含未转义的双引号；只有后接标签结尾或下一属性的引号才结束正文。
+    private val LYRIC_CONTENT_ATTR = Regex(
+        """LyricContent="(.*?)"(?=\s*/?$|\s+[\w:.-]+\s*=\s*["'])""",
+        RegexOption.DOT_MATCHES_ALL,
+    )
 
     /** 从属性串中取 LyricType */
     private val LYRIC_TYPE_ATTR = Regex("""LyricType="(\d)"""")

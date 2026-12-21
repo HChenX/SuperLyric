@@ -168,6 +168,27 @@ class ParserRegressionTest {
     }
 
     @Test
+    fun `qrc literal quotes keep word timing and subsequent lines in both blocks`() {
+        val xml = """
+            <QrcInfos><LyricInfo>
+            <Lyric_1 LyricType="1" LyricContent="[9189,2022]Yeah (9189,151)she's (9340,152)5'2" (9492,320)sample(9812,1399)
+            [11211,1000]next(11211,1000)"/>
+            <Lyric_1 LyricContent="[9189,2022]身高 5'2" 左右
+            [11211,1000]下一行" LyricType="2"/>
+            </LyricInfo></QrcInfos>
+        """.trimIndent()
+
+        val lines = requireNotNull(parse(LyricFormat.QRC, xml)).lines
+        assertEquals(2, lines.size)
+        assertEquals("Yeah she's 5'2\" sample", lines[0].text)
+        assertEquals(9492L, lines[0].words[2].startMs)
+        assertEquals(11211L, lines[0].words.last().endMs)
+        assertEquals("身高 5'2\" 左右", lines[0].translation)
+        assertEquals("next", lines[1].text)
+        assertEquals("下一行", lines[1].translation)
+    }
+
+    @Test
     fun `qrc entity newlines split lines instead of merging them`() {
         val xml = """<?xml version="1.0" encoding="utf-8"?>
 <QrcInfos><LyricInfo>
