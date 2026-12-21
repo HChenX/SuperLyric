@@ -21,6 +21,7 @@ package com.hchen.superlyric.core;
 import android.content.pm.ApplicationInfo;
 import android.media.MediaMetadata;
 import android.media.session.PlaybackState;
+import android.os.Process;
 import android.os.RemoteException;
 import android.text.TextUtils;
 
@@ -30,6 +31,7 @@ import androidx.annotation.Nullable;
 import com.hchen.hooktool.core.CoreTool;
 import com.hchen.hooktool.log.XposedLog;
 import com.hchen.superlyric.bridge.LyricDocAdapter;
+import com.hchen.superlyric.data.SupportedApps;
 import com.hchen.superlyric.utils.LyricSanitizer;
 import com.hchen.superlyric.utils.PlaybackStates;
 import com.hchen.superlyric.utils.PublishGuard;
@@ -96,6 +98,9 @@ public final class LyricRuntime {
     private final ExecutorService mDeathNotifier = Executors.newSingleThreadExecutor(
         daemonFactory("SuperLyric-DeathNotice", false)
     );
+
+    @Nullable
+    private volatile ExternalLyricBridge mExternalBridge;
 
     private final PublisherRegistry publishers = new PublisherRegistry();
     private final SystemPlaybackCoordinator playback;
@@ -164,8 +169,36 @@ public final class LyricRuntime {
         this.playback.listener = listener;
     }
 
+    public void setExternalLyricBridge(@Nullable ExternalLyricBridge bridge) {
+        this.mExternalBridge = bridge;
+    }
+
     boolean isPublisher(@NonNull String packageName) {
         return PublisherRegistry.isPublisher(packageName);
+    }
+
+    boolean isTrackedBySystem(@NonNull String packageName) {
+        return isPublisher(packageName) || SupportedApps.isExternal(packageName);
+    }
+
+    void ensureExternalPublisher(@NonNull String packageName) {
+        PublisherRegistry.registerExternal(packageName);
+    }
+
+    int publishExternalFrame(@NonNull String packageName, @Nullable byte[] raw) {
+        ensureExternalPublisher(packageName);
+        return publishFrame(PublisherRegistry.EXTERNAL_PID, packageName, Process.SYSTEM_UID, raw);
+    }
+
+    void clearExternalFrame(@NonNull String packageName) {
+        clearFrame(PublisherRegistry.EXTERNAL_PID, packageName);
+    }
+
+    boolean needsExternalLyric(@NonNull String packageName) {
+        synchronized (publishers.lock) {
+            PublisherRegistry.Session session = publishers.sessions.get(packageName);
+            return session == null || session.lyric == null;
+        }
     }
 
     private boolean isPublisherProcess(@NonNull String packageName, int pid) {
@@ -603,16 +636,32 @@ public final class LyricRuntime {
     }
 
     public void onSystemSessionDestroyed(@NonNull String packageName) {
+        ExternalLyricBridge bridge = mExternalBridge;
+        if (SupportedApps.isExternal(packageName) && bridge != null) {
+            bridge.onSessionDestroyed(packageName);
+        }
         playback.onSessionDestroyed(packageName);
     }
 
     public void onSystemPlaybackStateChanged(@NonNull String packageName, @NonNull PlaybackState state) {
+        boolean external = SupportedApps.isExternal(packageName);
+        if (external) ensureExternalPublisher(packageName);
         playback.onPlaybackStateChanged(packageName, state);
         broadcastStateFrame(packageName);
+        ExternalLyricBridge bridge = mExternalBridge;
+        if (external && bridge != null) {
+            bridge.onPlaybackStateChanged(packageName, state);
+        }
     }
 
     public void onSystemMetadataChanged(@NonNull String packageName, @Nullable MediaMetadata metadata) {
+        boolean external = SupportedApps.isExternal(packageName);
+        if (external) ensureExternalPublisher(packageName);
         playback.onMetadataChanged(packageName, metadata);
+        ExternalLyricBridge bridge = mExternalBridge;
+        if (external && bridge != null) {
+            bridge.onMetadataChanged(packageName, metadata);
+        }
     }
 
     /**

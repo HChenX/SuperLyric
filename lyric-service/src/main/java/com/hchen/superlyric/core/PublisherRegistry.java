@@ -42,6 +42,7 @@ import java.util.concurrent.atomic.AtomicLong;
 final class PublisherRegistry {
 
     static final int NO_PID = 0;
+    static final int EXTERNAL_PID = -1;
 
     static final ConcurrentHashMap<String, Set<Integer>> pids = new ConcurrentHashMap<>();
     static final ConcurrentHashMap<String, Long> generations = new ConcurrentHashMap<>();
@@ -136,6 +137,10 @@ final class PublisherRegistry {
         return Registration.OK;
     }
 
+    static synchronized void registerExternal(@NonNull String packageName) {
+        register(packageName, EXTERNAL_PID);
+    }
+
     static boolean register(@NonNull String packageName, int pid) {
         Set<Integer> registrations = pids.computeIfAbsent(
             packageName, ignored -> ConcurrentHashMap.newKeySet());
@@ -162,7 +167,7 @@ final class PublisherRegistry {
     @Nullable
     DeathResult onProcessDied(@NonNull String packageName, int pid,
                               @NonNull SystemPlaybackCoordinator playback) {
-        if (!isPublisherProcess(packageName, pid)) return null;
+        if (pid <= 0 || !isPublisherProcess(packageName, pid)) return null;
         boolean lastPid = removeProcess(packageName, pid);
         boolean wasActive = false;
         synchronized (lock) {

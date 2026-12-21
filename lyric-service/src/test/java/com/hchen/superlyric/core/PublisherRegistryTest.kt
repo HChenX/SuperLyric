@@ -118,4 +118,23 @@ class PublisherRegistryTest {
         assertTrue(registry.sessions.size <= 5)
         assertNotNull(registry.sessions["active"])
     }
+
+    @Test
+    fun `external publisher registration ignores onProcessDied`() {
+        PublisherRegistry.registerExternal("in.krosbits.musicolet")
+        assertTrue(PublisherRegistry.isPublisher("in.krosbits.musicolet"))
+        assertTrue(PublisherRegistry.isPublisherProcess("in.krosbits.musicolet", PublisherRegistry.EXTERNAL_PID))
+
+        val registry = PublisherRegistry()
+        val coordinator = SystemPlaybackCoordinator(
+            registry,
+            object : SystemPlaybackCoordinator.Host {
+                override fun onLyric(packageName: String, lyric: com.hchen.superlyricapi.model.Lyric) = Unit
+                override fun onStop(packageName: String, reason: com.hchen.superlyricapi.model.StopReason) = Unit
+            },
+            { _, task -> task.run() },
+        )
+        assertNull(registry.onProcessDied("in.krosbits.musicolet", PublisherRegistry.EXTERNAL_PID, coordinator))
+        assertTrue(PublisherRegistry.isPublisher("in.krosbits.musicolet"))
+    }
 }

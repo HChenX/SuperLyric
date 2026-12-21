@@ -70,6 +70,7 @@ public final class SuperLyricSystemService extends CoreTool {
                     try {
                         if (sRuntime == null && context != null) {
                             sRuntime = new LyricRuntime(getThisObject());
+                            sRuntime.setExternalLyricBridge(new ExternalLyricBridge(context, sRuntime));
                             sSuperLyricService = new SuperLyricService(sRuntime);
                             sSuperLyricV4Service = new SuperLyricV4Service(sRuntime);
                             SystemPlayStateListener playStateListener = new SystemPlayStateListener(context, sRuntime);
