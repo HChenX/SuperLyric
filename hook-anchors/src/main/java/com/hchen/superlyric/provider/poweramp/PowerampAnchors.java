@@ -229,7 +229,7 @@ public final class PowerampAnchors {
      * 在宿主打开 LRC 输入流时截获原始字节
      *
      * <p>不能在 {@code LrcParser} 的 {@code BufferedReader} 上取文本：宿主用
-     * {@code lrc_files.is_utf8} 选择字符集，而该标志实测不可靠（UTF-8 文件被按
+     * {@code lrc_files.is_utf8} 选择字符集，而该标志不可靠（UTF-8 文件被按
      * Latin-1 解码成乱码）。这里读原始字节后按 UTF-8 → GBK 回退解码，
      * 再把同一份字节包回流里，宿主行为不变。
      */

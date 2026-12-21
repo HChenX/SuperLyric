@@ -291,7 +291,7 @@ object LyricDiag {
      * 因此反射取内部 `Bundle` 的原始值，先判类型再转文本；反射失败时退回类型化取值器。
      * 原始值读取没有非 deprecated 的替代口，局部抑制仅限本方法。
      */
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION") // 只读诊断，旧字段无替代口
     private fun textOf(metadata: MediaMetadata, key: String): String? {
         val bundle = BUNDLE_FIELD
             ?.let { field -> runCatching { field.get(metadata) }.getOrNull() }

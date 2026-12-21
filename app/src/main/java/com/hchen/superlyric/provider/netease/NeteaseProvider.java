@@ -2,9 +2,9 @@
  * This file is part of SuperLyric.
  *
  * SuperLyric is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as
- * published by the Free Software Foundation, either version 3 of the
- * License.
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -28,9 +28,9 @@ import com.hchen.superlyric.shared.HostIdentitySource;
 /**
  * 网易云音乐歌词提供者
  *
- * <p>该 Provider 不提供 Hook 来源，只走官方接口：由 {@code MediaSession} 提供曲目标识，
- * 模块在后台拉取原生 YRC/LRC 并自行解析。宿主 9.6+ 的歌词模型混淆严重且与状态栏、
- * 界面强耦合，Hook 路径的收益低于其脆弱性。
+ * <p>只走官方接口：在线曲使用 {@code song/lyric/v1} 的 YRC/LRC 与翻译；云盘未匹配曲
+ * （{@code isPrivateCloudNotMatchMusic}）由 {@code NeteaseApiSource} 直接请求
+ * {@code api/cloud/lyric/get} 取上传文件嵌入的歌词，取不到时按占位文本处理。
  */
 @HookThis(targetPackage = "com.netease.cloudmusic")
 public class NeteaseProvider extends MusicProvider {
@@ -53,6 +53,6 @@ public class NeteaseProvider extends MusicProvider {
     @NonNull
     @Override
     protected LyricPlan createLyricPlan() {
-        return new LyricPlan(null, new NeteaseApiSource());
+        return new LyricPlan(null, new NeteaseApiSource(new NeteaseUserIdBridge()));
     }
 }

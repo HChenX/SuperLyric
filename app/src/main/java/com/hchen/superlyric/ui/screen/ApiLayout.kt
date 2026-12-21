@@ -105,7 +105,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
-@SuppressLint("LocalContextGetResourceValueCall")
+@SuppressLint("LocalContextGetResourceValueCall") // Compose 局部 Context 读取资源，属预期
 fun ApiLayout(
     paddingValues: PaddingValues,
     modifier: Modifier = Modifier

@@ -26,3 +26,6 @@ local.properties
 /music_apks/
 /bug_logs/
 .kotlin/
+
+# local build backups
+.backup/
