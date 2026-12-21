@@ -18,10 +18,17 @@
  */
 package com.hchen.superlyric.data;
 
+import androidx.annotation.Nullable;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
  * 受支持的音乐应用包名集合；UI 标签表仍留在 :app。
+ *
+ * <p>{@link #PACKAGES} 仅包含需要注入 Hook 的宿主，须与 {@code scope.list} 一致；
+ * {@link #EXTERNAL_PACKAGES} 表示零 Hook、由模块进程通过系统 MediaSession 读取本地歌词的应用。
  */
 public final class SupportedApps {
     public static final Set<String> PACKAGES = Set.of(
@@ -40,6 +47,22 @@ public final class SupportedApps {
         "com.salt.music",
         "com.spotify.music"
     );
+
+    public static final Set<String> EXTERNAL_PACKAGES = Set.of(
+        "in.krosbits.musicolet"
+    );
+
+    public static final Set<String> ALL_PACKAGES = buildAllPackages();
+
+    public static boolean isExternal(@Nullable String packageName) {
+        return packageName != null && EXTERNAL_PACKAGES.contains(packageName);
+    }
+
+    private static Set<String> buildAllPackages() {
+        Set<String> all = new LinkedHashSet<>(PACKAGES);
+        all.addAll(EXTERNAL_PACKAGES);
+        return Collections.unmodifiableSet(all);
+    }
 
     private SupportedApps() {
     }

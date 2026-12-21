@@ -27,6 +27,7 @@ public final class PrefsKey {
     public static final String LOG_LEVEL = "log_level";
     public static final String DEXKIT_CACHE_VERSION = "super_lyric_dexkit_cache_version";
     public static final String CACHE_FORMAT = "super_lyric_cache_format";
+    public static final String LOCAL_LYRIC_TREE_URIS = "local_lyric_tree_uris";
 
     private PrefsKey() {
     }

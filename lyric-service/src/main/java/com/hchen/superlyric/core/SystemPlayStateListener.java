@@ -241,7 +241,7 @@ public final class SystemPlayStateListener {
                 return;
             }
 
-            if (mRuntime.isPublisher(pkg)) {
+            if (mRuntime.isTrackedBySystem(pkg)) {
                 mRuntime.onSystemPlaybackStateChanged(pkg, state);
             }
         }
@@ -255,7 +255,7 @@ public final class SystemPlayStateListener {
                 return;
             }
 
-            if (mRuntime.isPublisher(pkg)) {
+            if (mRuntime.isTrackedBySystem(pkg)) {
                 mRuntime.onSystemMetadataChanged(pkg, metadata);
             }
         }
@@ -275,7 +275,7 @@ public final class SystemPlayStateListener {
                 return;
             }
 
-            if (mRuntime.isPublisher(pkg)) {
+            if (mRuntime.isTrackedBySystem(pkg)) {
                 mRuntime.onSystemSessionDestroyed(pkg);
             }
         }

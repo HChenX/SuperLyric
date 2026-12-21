@@ -20,6 +20,7 @@ package com.hchen.superlyric
 
 import com.hchen.processor.HookMaps
 import com.hchen.superlyric.data.SupportApps
+import com.hchen.superlyric.data.SupportedApps
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -67,9 +68,21 @@ class HookRegistrationTest {
         val scoped = readScopeList() - SYSTEM_PACKAGE
 
         assertEquals(
-            scoped,
+            scoped + SupportedApps.EXTERNAL_PACKAGES,
             SupportApps.sMediaAppPackages,
-            "scope.list 与 SupportApps 不一致——应用会被加载进宿主，却在界面上找不到",
+            "scope.list + EXTERNAL_PACKAGES 与 SupportApps 不一致——应用会被加载进宿主，却在界面上找不到",
+        )
+    }
+
+    @Test
+    fun `external apps are not declared in scope list or hook maps`() {
+        assertTrue(
+            readScopeList().intersect(SupportedApps.EXTERNAL_PACKAGES).isEmpty(),
+            "零 Hook 外部应用不应加入 scope.list",
+        )
+        assertTrue(
+            hookTargets().intersect(SupportedApps.EXTERNAL_PACKAGES).isEmpty(),
+            "零 Hook 外部应用不应出现于 HookMaps",
         )
     }
 
