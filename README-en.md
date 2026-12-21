@@ -23,6 +23,7 @@ An LSPosed module that publishes lyrics from music apps to Android over Binder.
 | Migu Music | cmccwm.mobilemusic | Hook + Kugou fallback |
 | Mi Music | com.miui.player | Hook |
 | NetEase Cloud Music | com.netease.cloudmusic | Network |
+| Musicolet | in.krosbits.musicolet | Zero-hook local (audio permission + SAF folder) |
 | Poweramp | com.maxmpz.audioplayer | Hook (local LRC / lyric cache) + Kugou fallback |
 | QQ Music | com.tencent.qqmusic | Hook |
 | Salt Music | com.salt.music | Hook + Kugou fallback |

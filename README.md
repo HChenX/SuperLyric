@@ -23,6 +23,7 @@
 | 咪咕音乐 | cmccwm.mobilemusic | Hook 获取 + 酷狗兜底 |
 | 小米音乐 | com.miui.player | Hook 获取 |
 | 网易云音乐 | com.netease.cloudmusic | 网络获取 |
+| Musicolet | in.krosbits.musicolet | 零 Hook 本地读取（音频权限 + SAF 目录） |
 | Poweramp | com.maxmpz.audioplayer | Hook 获取（本地 LRC / 歌词缓存）+ 酷狗兜底 |
 | QQ 音乐 | com.tencent.qqmusic | Hook 获取 |
 | 椒盐音乐 | com.salt.music | Hook 获取 + 酷狗兜底 |
