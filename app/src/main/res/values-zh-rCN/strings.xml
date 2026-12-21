@@ -43,6 +43,18 @@
     <string name="support_api">应用原生集成 SuperLyric API，正常播放即可</string>
     <string name="switch_mode_hook">Hook</string>
     <string name="badge_api">API</string>
+    <string name="badge_local">本地</string>
+    <string name="local_audio_permission">音频读取权限</string>
+    <string name="local_audio_permission_granted">已授予音频读取权限</string>
+    <string name="local_audio_permission_denied">音频读取权限被拒绝</string>
+    <string name="local_select_folder">授权歌词文件夹</string>
+    <string name="local_folder_added">已授权歌词文件夹</string>
+    <string name="local_folder_failed">歌词文件夹授权失败</string>
+    <string name="local_clear_folders">清除歌词文件夹（%1$d）</string>
+    <string name="local_folders_cleared">已清除授权的歌词文件夹</string>
+    <string name="local_status_summary">音频权限：%1$s｜已授权目录：%2$d</string>
+    <string name="local_status_yes">已授权</string>
+    <string name="local_status_no">未授权</string>
 
     <!-- About > Author -->
     <string name="developer">开发者</string>
@@ -135,6 +147,7 @@
     <string name="wangyiyun_music">保持网络畅通，正常播放即可</string>
     <string name="spotify_music">保持网络畅通，正常播放即可</string>
     <string name="poweramp_music">无需额外设置，正常播放即可</string>
+    <string name="musicolet_music">请勿在 LSPosed 作用域中勾选 Musicolet。请在 SuperLyric 中授予音频读取权限（内嵌歌词）并授权音乐目录（外部 .lrc）。</string>
 
     <string name="qishui_music">开启“蓝牙歌词”功能</string>
     <string name="kuwo_music">无需额外设置，正常播放即可</string>

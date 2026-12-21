@@ -28,7 +28,7 @@ import java.util.Set;
  *
  */
 public final class SupportApps {
-    public static final Set<String> sMediaAppPackages = SupportedApps.PACKAGES;
+    public static final Set<String> sMediaAppPackages = SupportedApps.ALL_PACKAGES;
 
     public static final Map<String, Integer> sPackageLabelRes = Map.ofEntries(
         Map.entry("com.apple.android.music", R.string.apple_music),
@@ -41,6 +41,7 @@ public final class SupportApps {
         Map.entry("cmccwm.mobilemusic", R.string.migu_music),
         Map.entry("com.netease.cloudmusic", R.string.wangyiyun_music),
         Map.entry("com.maxmpz.audioplayer", R.string.poweramp_music),
+        Map.entry("in.krosbits.musicolet", R.string.musicolet_music),
         Map.entry("com.luna.music", R.string.qishui_music),
         Map.entry("com.tencent.qqmusic", R.string.qq_music),
         Map.entry("com.salt.music", R.string.jiaoyan_music),

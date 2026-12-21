@@ -21,6 +21,8 @@ package com.hchen.superlyric.ui.screen
 import android.annotation.SuppressLint
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -66,7 +68,9 @@ import androidx.compose.ui.unit.sp
 import com.hchen.hooktool.data.AppData
 import com.hchen.superlyric.R
 import com.hchen.superlyric.data.SupportApps
+import com.hchen.superlyric.data.SupportedApps
 import com.hchen.superlyric.data.apps.ApiAppData
+import com.hchen.superlyric.local.LocalLyricPrefs
 import com.hchen.superlyric.ui.data.LocalViewModel
 import com.hchen.superlyric.ui.effect.BlurredBar
 import com.hchen.superlyric.ui.effect.rememberBlurBackdrop
@@ -134,12 +138,76 @@ fun HomeLayout(
     }
 
     var launcherHidden by remember { mutableStateOf(LauncherIconController.isHidden(context)) }
+    var hasAudioPermission by remember { mutableStateOf(LocalLyricPrefs.hasAudioPermission(context)) }
+    var authorizedFolderCount by remember { mutableStateOf(LocalLyricPrefs.getTreeUris(context).size) }
     val settingsScope = rememberCoroutineScope()
 
-    val settingsEntries = remember(logLevel, launcherHidden) {
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasAudioPermission = granted || LocalLyricPrefs.hasAudioPermission(context)
+        Toast.makeText(
+            context,
+            context.getString(
+                if (hasAudioPermission) R.string.local_audio_permission_granted
+                else R.string.local_audio_permission_denied
+            ),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = LocalLyricPrefs.addTreeUri(context, uri)
+        authorizedFolderCount = LocalLyricPrefs.getTreeUris(context).size
+        Toast.makeText(
+            context,
+            context.getString(if (ok) R.string.local_folder_added else R.string.local_folder_failed),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    val clearFolders = {
+        LocalLyricPrefs.clearTreeUris(context)
+        authorizedFolderCount = 0
+        Toast.makeText(context, context.getString(R.string.local_folders_cleared), Toast.LENGTH_SHORT).show()
+    }
+
+    val settingsEntries = remember(logLevel, launcherHidden, hasAudioPermission, authorizedFolderCount) {
         listOf(
             DropdownEntry(
-                items = listOf(
+                items = listOfNotNull(
+                    DropdownItem(
+                        text = context.getString(R.string.local_audio_permission),
+                        selected = hasAudioPermission,
+                        onClick = {
+                            if (hasAudioPermission) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.local_audio_permission_granted),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                audioPermissionLauncher.launch(LocalLyricPrefs.requiredAudioPermission())
+                            }
+                        },
+                    ),
+                    DropdownItem(
+                        text = context.getString(R.string.local_select_folder),
+                        selected = authorizedFolderCount > 0,
+                        onClick = { folderPickerLauncher.launch(null) },
+                    ),
+                    if (authorizedFolderCount > 0) {
+                        DropdownItem(
+                            text = context.getString(R.string.local_clear_folders, authorizedFolderCount),
+                            selected = false,
+                            onClick = clearFolders,
+                        )
+                    } else {
+                        null
+                    },
                     DropdownItem(
                         text = context.getString(R.string.clear_dexkit_cache),
                         selected = false,
@@ -271,7 +339,7 @@ fun HomeLayout(
                             ) { _, apiData ->
                                 AppItemComponent(
                                     appData = apiData,
-                                    isApi = true,
+                                    badgeType = AppBadgeType.API,
                                     onClick = {
                                         viewModel.handleAction(MainUiAction.CurrentApp(apiData))
                                         isDetailDialogVisible = true
@@ -284,9 +352,14 @@ fun HomeLayout(
                                 key = { _, appData -> "hook_${appData.packageName}" },
                                 contentType = { _, _ -> "app_item" }
                             ) { _, appData ->
+                                val badge = if (SupportedApps.isExternal(appData.packageName)) {
+                                    AppBadgeType.LOCAL
+                                } else {
+                                    AppBadgeType.HOOK
+                                }
                                 AppItemComponent(
                                     appData = appData,
-                                    isApi = false,
+                                    badgeType = badge,
                                     onClick = {
                                         viewModel.handleAction(MainUiAction.CurrentApp(appData))
                                         isDetailDialogVisible = true
@@ -316,34 +389,59 @@ fun HomeLayout(
         AppDetailsDialog(
             show = isDetailDialogVisible,
             appData = currentApp,
+            hasAudioPermission = hasAudioPermission,
+            authorizedFolderCount = authorizedFolderCount,
+            onRequestAudioPermission = {
+                audioPermissionLauncher.launch(LocalLyricPrefs.requiredAudioPermission())
+            },
+            onSelectLyricsFolder = { folderPickerLauncher.launch(null) },
+            onClearLyricsFolders = clearFolders,
             onDismiss = { isDetailDialogVisible = false }
         )
     }
 }
 
+private enum class AppBadgeType {
+    API,
+    HOOK,
+    LOCAL,
+}
+
 /**
- * 标识应用来源的标签：API 或 Hook
+ * 标识应用来源的标签：API、Hook 或本地零 Hook。
  *
- * 颜色随主题与深色模式变化，两种来源使用不同色相以便区分
+ * 颜色随主题与深色模式变化，三种来源使用不同色相以便区分。
  */
 @Composable
 private fun AppTypeBadge(
-    isApi: Boolean,
+    badgeType: AppBadgeType,
     modifier: Modifier = Modifier
 ) {
     val isDark = isSystemInDarkTheme()
-    val (backgroundColor, textColor) = if (isApi) {
-        if (isDark) {
+    val (backgroundColor, textColor) = when (badgeType) {
+        AppBadgeType.API -> if (isDark) {
             colorScheme.primary.copy(alpha = 0.22f) to colorScheme.primary
         } else {
             colorScheme.primary.copy(alpha = 0.12f) to colorScheme.primary
         }
-    } else {
-        if (isDark) {
+
+        AppBadgeType.HOOK -> if (isDark) {
             Color(0xFF7C4DFF).copy(alpha = 0.22f) to Color(0xFFD1C4E9)
         } else {
             Color(0xFF6750A4).copy(alpha = 0.12f) to Color(0xFF6750A4)
         }
+
+        AppBadgeType.LOCAL -> if (isDark) {
+            Color(0xFF26A69A).copy(alpha = 0.22f) to Color(0xFF80CBC4)
+        } else {
+            Color(0xFF00796B).copy(alpha = 0.12f) to Color(0xFF00695C)
+        }
+    }
+
+    val labelRes = when (badgeType) {
+        AppBadgeType.API -> R.string.badge_api
+        AppBadgeType.HOOK -> R.string.switch_mode_hook
+        AppBadgeType.LOCAL -> R.string.badge_local
     }
 
     Box(
@@ -354,7 +452,7 @@ private fun AppTypeBadge(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = if (isApi) stringResource(R.string.badge_api) else stringResource(R.string.switch_mode_hook),
+            text = stringResource(labelRes),
             maxLines = 1,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -367,7 +465,7 @@ private fun AppTypeBadge(
 @Composable
 private fun AppItemComponent(
     appData: AppData,
-    isApi: Boolean,
+    badgeType: AppBadgeType,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -384,7 +482,7 @@ private fun AppItemComponent(
                     horizontalArrangement = Arrangement.Absolute.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AppTypeBadge(isApi = isApi)
+                    AppTypeBadge(badgeType = badgeType)
                 }
             },
             startAction = {
@@ -426,10 +524,16 @@ private fun AppItemComponent(
 private fun AppDetailsDialog(
     show: Boolean,
     appData: AppData,
+    hasAudioPermission: Boolean,
+    authorizedFolderCount: Int,
+    onRequestAudioPermission: () -> Unit,
+    onSelectLyricsFolder: () -> Unit,
+    onClearLyricsFolders: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val isExternalLocal = SupportedApps.isExternal(appData.packageName)
 
     WindowDialog(
         show = show,
@@ -536,6 +640,52 @@ private fun AppDetailsDialog(
                 .fillMaxWidth()
                 .height(12.dp)
         )
+
+        if (isExternalLocal) {
+            Text(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                text = stringResource(
+                    R.string.local_status_summary,
+                    stringResource(if (hasAudioPermission) R.string.local_status_yes else R.string.local_status_no),
+                    authorizedFolderCount,
+                ),
+                fontSize = textStyles.body2.fontSize,
+                textAlign = TextAlign.Center,
+                color = DialogDefaults.summaryColor(),
+            )
+            Row(horizontalArrangement = Arrangement.Absolute.SpaceBetween) {
+                TextButton(
+                    text = stringResource(R.string.local_audio_permission),
+                    onClick = onRequestAudioPermission,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(12.dp))
+                TextButton(
+                    text = stringResource(R.string.local_select_folder),
+                    onClick = onSelectLyricsFolder,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (authorizedFolderCount > 0) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                )
+                TextButton(
+                    text = stringResource(R.string.local_clear_folders, authorizedFolderCount),
+                    onClick = onClearLyricsFolders,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp)
+            )
+        }
 
         Row(horizontalArrangement = Arrangement.Absolute.SpaceBetween) {
             TextButton(

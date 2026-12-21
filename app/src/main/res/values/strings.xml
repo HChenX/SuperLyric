@@ -43,6 +43,18 @@
     <string name="support_api">Natively integrated with SuperLyric API, play normally</string>
     <string name="switch_mode_hook">Hook</string>
     <string name="badge_api">API</string>
+    <string name="badge_local">Local</string>
+    <string name="local_audio_permission">Audio permission</string>
+    <string name="local_audio_permission_granted">Audio permission granted</string>
+    <string name="local_audio_permission_denied">Audio permission denied</string>
+    <string name="local_select_folder">Authorize lyrics folder</string>
+    <string name="local_folder_added">Lyrics folder authorized</string>
+    <string name="local_folder_failed">Could not authorize folder</string>
+    <string name="local_clear_folders">Clear lyrics folders (%1$d)</string>
+    <string name="local_folders_cleared">Lyrics folders cleared</string>
+    <string name="local_status_summary">Audio: %1$s | Folders: %2$d</string>
+    <string name="local_status_yes">Granted</string>
+    <string name="local_status_no">Missing</string>
 
     <!-- About > Author -->
     <string name="developer">Developer</string>
@@ -137,6 +149,7 @@
     <string name="wangyiyun_music">Keep network connected, play normally</string>
     <string name="spotify_music">Keep network connected, play normally</string>
     <string name="poweramp_music">No additional setup required, play normally</string>
+    <string name="musicolet_music">Do NOT enable Musicolet in LSPosed scope. Grant audio permission in SuperLyric for embedded lyrics, and authorize music folder(s) for external .lrc files.</string>
 
     <string name="qishui_music">Enable the "Bluetooth lyrics" feature</string>
     <string name="kuwo_music">No additional setup required, play normally</string>
